@@ -1,0 +1,446 @@
+'use strict';
+
+DB.render = (() => {
+  const canvas = document.getElementById('game'),
+    ctx = canvas.getContext('2d'),
+    G = DB.geometry,
+    T = DB.theme;
+  const camera = {
+    x: 170,
+    y: 950,
+    scale: 1
+  };
+  let width = innerWidth,
+    height = innerHeight,
+    fx = [],
+    last = performance.now();
+  function resize() {
+    width = innerWidth;
+    height = innerHeight;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  addEventListener('resize', resize);
+  resize();
+  function updateCamera(dt = 0) {
+    if (DB.editor.active) {
+      Object.assign(camera, DB.editor.camera);
+      return;
+    }
+    camera.scale = DB.value('view.zoom') * Math.min(1, Math.max(0.6, width / 1000));
+    if (DB.value('view.follow')) {
+      const p = DB.world.player,
+        k = dt ? 1 - Math.exp(-7 * dt) : 1;
+      camera.x += (p.x - camera.x) * k;
+      camera.y += (p.y - camera.y) * k;
+    }
+  }
+  const toScreen = p => ({
+    x: (p.x - camera.x) * camera.scale + width / 2,
+    y: (p.y - camera.y) * camera.scale + height / 2
+  });
+  const toWorld = p => ({
+    x: (p.x - width / 2) / camera.scale + camera.x,
+    y: (p.y - height / 2) / camera.scale + camera.y
+  });
+  function path(points) {
+    ctx.beginPath();
+    points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath();
+  }
+  function circle(x, y, r, fill, stroke) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  }
+  function line(a, b, color, width = 1) {
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  function label(text, x, y, color = T.muted, size = 11) {
+    ctx.fillStyle = color;
+    ctx.font = size + 'px ui-monospace,monospace';
+    ctx.fillText(text, x, y);
+  }
+  function surface(item) {
+    const colors = {
+      solid: ['#182333', '#60748c'],
+      ice: ['#162d40', T.blue],
+      bounce: ['#2d2936', T.pink],
+      breakable: ['#352d20', T.gold],
+      permeable: ['#25223b', '#b3a1ed'],
+      hazard: ['#371e30', T.pink],
+      oneway: ['#1b302d', T.mint]
+    };
+    const [fill, stroke] = colors[item.material] || colors.solid,
+      pts = G.points(item);
+    path(pts);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 1.2 / camera.scale;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    ctx.save();
+    path(pts);
+    ctx.clip();
+    if (['breakable', 'permeable', 'ice'].includes(item.material)) {
+      const b = G.bounds(item);
+      ctx.globalAlpha = 0.2;
+      const step = item.material === 'permeable' ? 13 : 25;
+      for (let x = b.minX - b.maxY + b.minY; x < b.maxX + 40; x += step) line({
+        x,
+        y: b.maxY
+      }, {
+        x: x + b.maxY - b.minY,
+        y: b.minY
+      }, stroke, 1 / camera.scale);
+    }
+    if (item.material === 'bounce') {
+      for (let x = -item.w / 2 + 10; x < item.w / 2; x += 22) {
+        const p = G.rotate({
+          x,
+          y: -item.h / 2 + 7
+        }, item.rot);
+        label('⌃', item.x + p.x, item.y + p.y + 5, T.pink, 16);
+      }
+    }
+    if (item.material === 'hazard') {
+      for (let x = -item.w / 2; x < item.w / 2; x += 20) {
+        path([{
+          x: item.x + x,
+          y: item.y + item.h / 2
+        }, {
+          x: item.x + x + 10,
+          y: item.y - item.h / 2
+        }, {
+          x: item.x + x + 20,
+          y: item.y + item.h / 2
+        }]);
+        ctx.fillStyle = '#f28fae77';
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    if (item.material === 'breakable' || item.material === 'permeable') label(String(item.strength || 1), item.x - 3, item.y + 4, stroke, 10);
+    if (item.motion) {
+      circle(item.x, item.y, 3, T.blue);
+    }
+  }
+  function item(i) {
+    if (i.kind === 'surface') {
+      surface(i);
+      return;
+    }
+    if (i.kind === 'orb') {
+      circle(i.x, i.y, i.w / 2, '#1b3440', '#85b8f6');
+      circle(i.x - i.w * 0.12, i.y - i.w * 0.15, i.w * 0.2, '#85b8f622');
+      line({
+        x: i.x - i.w * .18,
+        y: i.y
+      }, {
+        x: i.x + i.w * .18,
+        y: i.y
+      }, T.blue, 1);
+      return;
+    }
+    if (i.kind === 'anchor') {
+      circle(i.x, i.y, 13, '#172c31', T.mint);
+      circle(i.x, i.y, 5, T.mint);
+      ctx.save();
+      ctx.translate(i.x, i.y);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = T.mint;
+      ctx.strokeRect(-18, -18, 36, 36);
+      ctx.restore();
+      return;
+    }
+    if (i.kind === 'checkpoint') {
+      line({
+        x: i.x,
+        y: i.y + i.h / 2
+      }, {
+        x: i.x,
+        y: i.y - i.h / 2
+      }, T.blue, 2);
+      path([{
+        x: i.x,
+        y: i.y - i.h / 2
+      }, {
+        x: i.x + 25,
+        y: i.y - i.h / 2 + 10
+      }, {
+        x: i.x,
+        y: i.y - i.h / 2 + 20
+      }]);
+      ctx.fillStyle = T.blue;
+      ctx.fill();
+      return;
+    }
+    if (i.kind === 'goal') {
+      circle(i.x, i.y, 30, null, T.mint);
+      circle(i.x, i.y, 21, '#86f1cc0b', '#86f1cc66');
+      ctx.save();
+      ctx.translate(i.x, i.y);
+      ctx.rotate(DB.world.time * 0.6);
+      ctx.strokeStyle = T.mint;
+      ctx.strokeRect(-10, -10, 20, 20);
+      ctx.restore();
+    }
+  }
+  function blob() {
+    const p = DB.world.player,
+      t = performance.now() / 1000;
+    if (p.mode?.id === 'tether') {
+      const m = p.mode;
+      ctx.save();
+      if (m.tetherMode === 'rope') ctx.setLineDash([7, 4]);
+      line(p, m, m.tetherMode === 'rope' ? T.gold : T.blue, 2 / camera.scale);
+      ctx.restore();
+      circle(m.x, m.y, 5, T.blue);
+    }
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    const spin = p.mode?.id === 'spin';
+    ctx.shadowColor = spin ? '#b3a1ed' : T.mint;
+    ctx.shadowBlur = spin ? 22 : 12;
+    const gradient = ctx.createRadialGradient(-p.r * .3, -p.r * .4, 2, 0, 0, p.r);
+    gradient.addColorStop(0, '#bcffe7');
+    gradient.addColorStop(1, spin ? '#b3a1ed' : '#5db99f');
+    const sx = 1 + Math.min(Math.abs(p.vx) / 3000, .12),
+      sy = 1 - Math.min(Math.abs(p.vx) / 5000, .08);
+    ctx.scale(sx, sy);
+    circle(0, 0, p.r, gradient);
+    ctx.shadowBlur = 0;
+    if (spin) {
+      ctx.rotate(t * 15);
+      ctx.strokeStyle = '#e6dfff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * .7, 0, Math.PI * 1.5);
+      ctx.stroke();
+    } else {
+      circle(-5 + p.facing * 2, -3, 2.4, '#193f37');
+      circle(5 + p.facing * 2, -3, 2.4, '#193f37');
+      ctx.beginPath();
+      ctx.arc(p.facing * 2, 2, 4, .2, Math.PI - .2);
+      ctx.strokeStyle = '#193f37';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (p.mode && ['float', 'hover'].includes(p.mode.id)) {
+      circle(p.x, p.y, p.r + 8 + Math.sin(t * 4) * 2, null, '#85b8f677');
+    }
+    if (DB.value('debug.contacts')) for (const c of p.contacts) line(c.point, {
+      x: c.point.x + c.normal.x * 45,
+      y: c.point.y + c.normal.y * 45
+    }, T.pink, 2 / camera.scale);
+    if (DB.value('debug.velocity')) line(p, {
+      x: p.x + p.vx * .12,
+      y: p.y + p.vy * .12
+    }, T.gold, 1.5 / camera.scale);
+  }
+  function overlays() {
+    const p = DB.world.player,
+      z = DB.input.zones(),
+      gesture = DB.input.gesture;
+    if (!DB.editor.active) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const [id, text, color] of [['tether', '›', T.blue], ['magnetism', '◉', T.pink]]) {
+        if (!DB.settings.get('ability.' + id)?.value || id === 'tether' && p.mode?.id === 'tether') continue;
+        circle(z[id].x, z[id].y, 16, '#111b28d9', color + '66');
+        label(text, z[id].x, z[id].y + 1, color, id === 'tether' ? 27 : 16);
+      }
+      ctx.restore();
+      if (gesture && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
+        const center = toScreen(p);
+        line(center, {
+          x: gesture.x,
+          y: gesture.y
+        }, '#ffffff44');
+        if (gesture.zone === 'blob') {
+          const dir = DB.geometry.unit(gesture.sx - gesture.x, gesture.sy - gesture.y),
+            reach = Math.min(150, Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy));
+          ctx.save();
+          ctx.setLineDash([5, 5]);
+          line(center, {
+            x: center.x + dir.x * reach,
+            y: center.y + dir.y * reach
+          }, DB.input.skill === 'spin' ? '#b3a1ed' : T.mint, 2);
+          ctx.restore();
+          label(p.held ? 'THROW' : DB.input.skill.toUpperCase(), center.x + 15, center.y + 40, T.mint, 10);
+        } else {
+          const dir = G.unit(gesture.x - center.x, gesture.y - center.y),
+            hit = G.ray(p, dir, DB.world.items, DB.value('tether.range'), i => !i.broken && (i.kind === 'anchor' || i.kind === 'surface' && i.material !== 'hazard'));
+          const end = hit ? toScreen(hit) : {
+            x: center.x + dir.x * 250,
+            y: center.y + dir.y * 250
+          };
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          line(center, end, T.blue);
+          ctx.restore();
+          circle(end.x, end.y, 5, null, T.blue);
+          label(DB.input.tetherMode.toUpperCase(), center.x + 20, center.y + 40, T.blue, 10);
+        }
+      }
+      if (gesture?.zone === 'magnetism') {
+        const center = toScreen(p);
+        circle(center.x, center.y, DB.value('magnetism.range') * camera.scale, null, '#f28fae22');
+        line(z.magnetism, {
+          x: gesture.x,
+          y: gesture.y
+        }, T.pink);
+      }
+    }
+  }
+  function editOverlay() {
+    const selected = DB.editor.selection();
+    ctx.save();
+    ctx.setLineDash([6 / camera.scale, 4 / camera.scale]);
+    ctx.strokeStyle = T.blue;
+    ctx.lineWidth = 1 / camera.scale;
+    const d = DB.world.definition;
+    ctx.strokeRect(0, 0, d.width, d.height);
+    ctx.restore();
+    const spawn = d.spawn;
+    circle(spawn.x, spawn.y, 10, null, T.mint);
+    line({
+      x: spawn.x - 15,
+      y: spawn.y
+    }, {
+      x: spawn.x + 15,
+      y: spawn.y
+    }, T.mint);
+    line({
+      x: spawn.x,
+      y: spawn.y - 15
+    }, {
+      x: spawn.x,
+      y: spawn.y + 15
+    }, T.mint);
+    label('SPAWN', spawn.x + 17, spawn.y - 12, T.mint, 10 / camera.scale);
+    if (!selected) return;
+    ctx.save();
+    path(G.points(selected));
+    ctx.strokeStyle = T.mint;
+    ctx.lineWidth = 2 / camera.scale;
+    ctx.stroke();
+    G.points(selected).forEach((pt, index) => circle(pt.x, pt.y, 6 / camera.scale, DB.editor.vertex === index ? T.gold : '#112b28', T.mint));
+    const rot = DB.editor.rotationHandle(selected),
+      top = G.rotate({
+        x: 0,
+        y: -selected.h / 2
+      }, selected.rot || 0);
+    line({
+      x: selected.x + top.x,
+      y: selected.y + top.y
+    }, rot, T.mint, 1 / camera.scale);
+    circle(rot.x, rot.y, 6 / camera.scale, '#12232c', T.blue);
+    label(selected.id, selected.x + selected.w / 2 + 10 / camera.scale, selected.y, T.mint, 10 / camera.scale);
+    if (selected.motion) {
+      const end = {
+        x: selected.x + selected.motion.dx,
+        y: selected.y + selected.motion.dy
+      };
+      ctx.setLineDash([5 / camera.scale, 5 / camera.scale]);
+      line(selected, end, T.blue, 2 / camera.scale);
+      circle(end.x, end.y, 6 / camera.scale, T.blue);
+    }
+    ctx.restore();
+  }
+  function draw(now) {
+    const dt = Math.min((now - last) / 1000, .05);
+    last = now;
+    updateCamera(dt);
+    ctx.fillStyle = DB.world.definition.background || T.bg;
+    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(camera.scale, camera.scale);
+    ctx.translate(-camera.x, -camera.y);
+    if (DB.value('view.grid') || DB.editor.active) {
+      const step = 100,
+        minX = camera.x - width / camera.scale / 2,
+        minY = camera.y - height / camera.scale / 2;
+      ctx.fillStyle = '#6d88a524';
+      for (let x = Math.floor(minX / step) * step; x < minX + width / camera.scale; x += step) for (let y = Math.floor(minY / step) * step; y < minY + height / camera.scale; y += step) ctx.fillRect(x, y, 1.5 / camera.scale, 1.5 / camera.scale);
+    }
+    for (const i of DB.world.items) {
+      if (i.broken) continue;
+      const visible = toScreen(i);
+      if (visible.x + i.w * camera.scale < 0 || visible.x - i.w * camera.scale > width || visible.y + i.h * camera.scale < 0 || visible.y - i.h * camera.scale > height) continue;
+      item(i);
+      if (DB.value('debug.bounds')) {
+        path(G.points(i));
+        ctx.strokeStyle = T.pink;
+        ctx.lineWidth = 1 / camera.scale;
+        ctx.stroke();
+      }
+    }
+    blob();
+    fx = fx.filter(f => f.life > 0);
+    for (const f of fx) {
+      f.life -= dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vy += 700 * dt;
+      ctx.globalAlpha = DB.clamp(f.life, 0, 1);
+      circle(f.x, f.y, 2, T.gold);
+    }
+    ctx.globalAlpha = 1;
+    if (DB.editor.active) editOverlay();
+    ctx.restore();
+    overlays();
+    const p = DB.world.player;
+    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : p.mode?.id.toUpperCase() || (p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb' : DB.input.skill);
+    if (DB.app.paused && !DB.app.devOpen && !DB.editor.active && !document.getElementById('modal').open) {
+      ctx.textAlign = 'center';
+      label('PAUSED', width / 2, height / 2, T.mint, 18);
+      label('Use  ▶  to resume', width / 2, height / 2 + 26, T.muted, 11);
+      ctx.textAlign = 'left';
+    }
+  }
+  DB.events.on('world:loaded', () => {
+    fx = [];
+    if (DB.world.player) {
+      camera.x = DB.world.player.x;
+      camera.y = DB.world.player.y;
+    }
+  });
+  DB.events.on('player:respawn', () => {
+    camera.x = DB.world.player.x;
+    camera.y = DB.world.player.y;
+  });
+  DB.events.on('surface:broken', p => {
+    for (let i = 0; i < 18; i++) fx.push({
+      x: p.x,
+      y: p.y,
+      vx: (Math.random() - .5) * 350,
+      vy: (Math.random() - .7) * 350,
+      life: .6 + Math.random() * .5
+    });
+  });
+  return {
+    camera,
+    updateCamera,
+    toScreen,
+    toWorld,
+    draw
+  };
+})();
