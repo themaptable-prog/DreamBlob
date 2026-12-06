@@ -265,6 +265,30 @@ DB.render = (() => {
       z = DB.input.zones(),
       gesture = DB.input.gesture;
     if (!DB.editor.active) {
+      const carried = DB.carry.held(p);
+      const target = carried || !p.mode && DB.carry.nearest(p);
+      if (target) {
+        const center = toScreen(p),
+          object = toScreen(target);
+        ctx.save();
+        ctx.setLineDash(carried ? [] : [3, 4]);
+        if (carried) line(center, object, T.blue + '88', 1.5);
+        circle(object.x, object.y, target.w / 2 * camera.scale + 6, null, carried ? T.mint : T.blue);
+        ctx.restore();
+        label(carried ? 'GRABBED' : 'HOLD BLOB TO GRAB', object.x + 12, object.y - target.w / 2 * camera.scale - 10, carried ? T.mint : T.blue, 9);
+      }
+      if (gesture?.zone === 'blob' && !gesture.held && !carried && DB.enabled('grab') && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) <= DB.carry.holdSlop()) {
+        const progress = DB.clamp((performance.now() - gesture.t) / DB.value('input.hold'), 0, 1);
+        const center = toScreen(p);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, p.r * camera.scale + 7, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+        ctx.strokeStyle = target ? T.blue : T.muted;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+        if (progress > 0.25) label(target ? 'HOLD TO GRAB' : 'NO ORB IN REACH', center.x + 18, center.y + 38, target ? T.blue : T.muted, 9);
+      }
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -430,7 +454,7 @@ DB.render = (() => {
     ctx.restore();
     overlays();
     const p = DB.world.player;
-    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : p.mode?.id.toUpperCase() || (p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb' : DB.input.skill);
+    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : p.mode?.id.toUpperCase() || (p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
     if (DB.app.paused && !DB.app.devOpen && !DB.editor.active && !document.getElementById('modal').open) {
       ctx.textAlign = 'center';
       label('PAUSED', width / 2, height / 2, T.mint, 18);

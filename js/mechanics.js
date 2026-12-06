@@ -21,7 +21,11 @@ DB.mechanicsController = (() => {
       return false;
     }
     if (mechanic.can && !mechanic.can(p, data)) {
-      DB.app.toast(mechanic.label + ' unavailable');
+      DB.app.toast(mechanic.unavailable || mechanic.label + ' unavailable');
+      DB.diagnostics.record('mechanic:refused', {
+        id,
+        reason: 'unavailable'
+      });
       return false;
     }
     end('replaced');
@@ -35,18 +39,13 @@ DB.mechanicsController = (() => {
       id,
       input: data
     });
-    DB.app.toast(mechanic.label);
+    DB.app.toast(state.label || mechanic.label);
     return true;
   }
   function jump(data) {
     const p = DB.world.player;
     if (p.held) {
-      const orb = DB.world.items.find(i => i.id === p.held);
-      if (orb) {
-        Object.assign(orb, DB.motion.throwVelocity(data));
-      }
-      p.held = null;
-      DB.app.toast('Throw');
+      DB.carry.throwHeld(data);
       return;
     }
     if (!DB.enabled('jump')) return;
@@ -82,11 +81,12 @@ DB.mechanicsController = (() => {
   }
   function update(input, dt) {
     const p = DB.world.player;
+    if (p.held && !DB.enabled('grab')) DB.carry.drop('disabled');
     for (const command of input.commands) {
-      if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
+      if (command.action === 'throw') DB.carry.throwHeld(command.direction);else if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
         if (!p.floatUsed) start('float');else start('hover');
       } else if (command.action === 'tap') {
-        if (p.mode) end('tap');else if (p.held) p.held = null;else if (p.contacts.some(c => c.normal.y > -0.5)) {
+        if (p.held) DB.carry.drop();else if (p.mode) end('tap');else if (p.contacts.some(c => c.normal.y > -0.5)) {
           p.detach = 0.35;
           p.contacts = [];
           p.adhesion = false;
@@ -183,7 +183,10 @@ DB.mechanicsController = (() => {
       owner: definition.id
     });
     const unsubscribe = DB.events.on('setting:changed', data => {
-      if (data.id === enabled.id && !data.value && DB.world.player?.mode?.id === definition.id) DB.mechanicsController.end('disabled');
+      if (data.id === enabled.id && !data.value) {
+        if (DB.world.player?.mode?.id === definition.id) DB.mechanicsController.end('disabled');
+        definition.disable?.();
+      }
     });
     disposers.push(unsubscribe);
     DB.mechanics.add({
@@ -191,7 +194,7 @@ DB.mechanicsController = (() => {
       dispose() {
         DB.input?.cancel();
         if (DB.world.player?.mode?.id === definition.id) DB.mechanicsController.end('unregistered');
-        if (definition.id === 'grab' && DB.world.player) DB.world.player.held = null;
+        definition.disable?.();
         disposers.forEach(fn => fn());
         for (const setting of DB.settings.all()) if (setting.owner === definition.id) DB.settings.remove(setting.id);
         definition.dispose?.();
@@ -361,15 +364,37 @@ DB.mechanicsController = (() => {
     id: 'grab',
     label: 'Grab & throw',
     instant: true,
-    help: 'Hold the blob near an orb to pick it up. Drag from the blob and release to throw, or tap off the blob to drop.',
-    can: p => !!p.held || DB.world.items.some(i => i.kind === 'orb' && Math.hypot(i.x - p.x, i.y - p.y) < p.r + i.w / 2 + 65),
+    help: 'Hold the blob until the ring completes to grab the highlighted nearby orb. Drag from the blob and release to throw; tap off the blob to drop. Turning this switch off drops any held orb and disables both pickup and throwing.',
+    unavailable: 'Move closer to an orb to grab it',
+    controls: [{
+      id: 'grab.reach',
+      group: 'Grab & throw',
+      label: 'Grab reach beyond edges',
+      type: 'number',
+      default: 90,
+      min: 10,
+      max: 240,
+      step: 5
+    }, {
+      id: 'grab.holdSlop',
+      group: 'Grab & throw',
+      label: 'Hold drift tolerance (px)',
+      type: 'number',
+      default: 22,
+      min: 12,
+      max: 45,
+      step: 1
+    }],
+    can: p => !!DB.carry.held(p) || !!DB.carry.nearest(p),
     enter(p) {
-      if (p.held) {
-        p.held = null;
-        return;
-      }
-      const orb = DB.world.items.filter(i => i.kind === 'orb').sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-      if (orb) p.held = orb.id;
+      DB.carry.grab(p);
+      return {
+        label: 'Grabbed · drag the blob to throw'
+      };
+    },
+    disable() {
+      DB.carry.drop('disabled');
+      DB.input?.cancel();
     }
   });
 })();

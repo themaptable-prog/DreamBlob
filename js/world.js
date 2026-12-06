@@ -191,15 +191,16 @@ DB.world = (() => {
     }
     for (const orb of items.filter(i => i.kind === 'orb')) {
       if (p.held === orb.id) {
-        const d = DB.input.aimDirection();
-        orb.x = p.x + d.x * (p.r + orb.w / 2 + 7);
-        orb.y = p.y + d.y * (p.r + orb.h / 2 + 7);
-        orb.vx = orb.vy = 0;
+        Object.assign(orb, DB.carry.pose(p, orb), {
+          vx: 0,
+          vy: 0
+        });
         continue;
       }
       orb.r = orb.w / 2;
       integrate(orb, dt);
       orb.vx *= Math.pow(0.3, dt);
+      if ((orb.ignorePlayerUntil || 0) > time) continue;
       const dx = p.x - orb.x,
         dy = p.y - orb.y,
         distance = Math.hypot(dx, dy),
@@ -244,10 +245,11 @@ DB.world = (() => {
     if (shot.action !== 'throw' && !DB.enabled(shot.action)) return null;
     const thrown = shot.action === 'throw';
     const orb = thrown && items.find(i => i.id === player.held);
-    if (thrown && !orb) return null;
+    if (thrown && (!orb || !DB.enabled('grab'))) return null;
+    const origin = orb ? DB.carry.pose(player, orb, shot.direction) : player;
     const body = {
-      x: orb ? orb.x : player.x,
-      y: orb ? orb.y : player.y,
+      x: origin.x,
+      y: origin.y,
       r: orb ? orb.w / 2 : player.r,
       vx: 0,
       vy: 0,
@@ -364,7 +366,8 @@ DB.world = (() => {
       y: i.y,
       vx: i.vx,
       vy: i.vy,
-      broken: i.broken
+      broken: i.broken,
+      ignorePlayerFor: Math.max(0, (i.ignorePlayerUntil || 0) - time)
     }))
   });
   function restore(data) {
@@ -385,7 +388,8 @@ DB.world = (() => {
           y: saved.y,
           vx: saved.vx,
           vy: saved.vy,
-          broken: !!saved.broken
+          broken: !!saved.broken,
+          ignorePlayerUntil: time + DB.clamp(Number(saved.ignorePlayerFor) || 0, 0, 0.18)
         });
       }
     }

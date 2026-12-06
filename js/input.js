@@ -79,7 +79,7 @@ DB.input = (() => {
     if (gesture) return;
     const z = zones(),
       player = DB.world.player;
-    if (!player.mode && Math.hypot(p.x - z.blob.x, p.y - z.blob.y) <= z.blob.r) p.zone = 'blob';else if (Math.hypot(p.x - z.tether.x, p.y - z.tether.y) < 23 && DB.enabled('tether') && player.mode?.id !== 'tether') p.zone = 'tether';else if (Math.hypot(p.x - z.magnetism.x, p.y - z.magnetism.y) < 23 && DB.enabled('magnetism')) p.zone = 'magnetism';else p.zone = 'off';
+    if ((!player.mode || DB.carry.held(player)) && Math.hypot(p.x - z.blob.x, p.y - z.blob.y) <= z.blob.r) p.zone = 'blob';else if (Math.hypot(p.x - z.tether.x, p.y - z.tether.y) < 23 && DB.enabled('tether') && player.mode?.id !== 'tether') p.zone = 'tether';else if (Math.hypot(p.x - z.magnetism.x, p.y - z.magnetism.y) < 23 && DB.enabled('magnetism')) p.zone = 'magnetism';else p.zone = 'off';
     p.inside = p.zone === 'blob';
     p.reentry = p.t;
     p.samples.push({
@@ -118,7 +118,9 @@ DB.input = (() => {
       const z = zones().blob,
         inside = Math.hypot(p.x - z.x, p.y - z.y) <= z.r;
       if (inside && !p.inside && t - p.reentry > 230) {
-        if (p.zone === 'blob') skill = skill === 'launch' ? 'spin' : 'launch';else tetherMode = tetherMode === 'grapple' ? 'rope' : 'grapple';
+        if (p.zone === 'blob') {
+          if (!DB.carry.held()) skill = skill === 'launch' ? 'spin' : 'launch';
+        } else tetherMode = tetherMode === 'grapple' ? 'rope' : 'grapple';
         p.reentry = t;
         DB.app.toast(p.zone === 'blob' ? skill : tetherMode);
       }
@@ -169,12 +171,14 @@ DB.input = (() => {
       d = distance(p),
       dir = DB.motion.aim(p).direction;
     if (p.zone === 'blob') {
-      if (DB.world.player.held && d > DB.value('input.drag') && !p.inside) command('jump', {
+      if (DB.carry.held() && DB.enabled('grab') && d > DB.value('input.drag') && !p.inside) command('throw', {
         direction: dir
       });else if (d > DB.value('input.drag') && !p.inside) command(skill, {
         direction: dir,
         distance: d / DB.render.camera.scale
-      });else if (!p.held && elapsed >= DB.value('input.hold')) command('grab');else if (d < DB.value('input.drag')) {
+      });else if (!p.held && elapsed >= DB.value('input.hold') && d <= DB.carry.holdSlop()) {
+        if (DB.enabled('grab') && !DB.carry.held()) command('grab');
+      } else if (!p.held && elapsed < DB.value('input.hold') && d < DB.value('input.drag')) {
         skill = skill === 'launch' ? 'spin' : 'launch';
         DB.app.toast(skill);
       }
@@ -257,9 +261,9 @@ DB.input = (() => {
         command('rise');
       }
     }
-    if (p?.zone === 'blob' && !p.held && distance(p) < DB.value('input.drag') && t - p.t > DB.value('input.hold')) {
+    if (p?.zone === 'blob' && !p.held && distance(p) <= DB.carry.holdSlop() && t - p.t >= DB.value('input.hold')) {
       p.held = true;
-      command('grab');
+      if (DB.enabled('grab') && !DB.carry.held()) command('grab');
     }
     if (p?.zone === 'magnetism') magnet = {
       x: DB.clamp((p.x - p.sx) / 150, -1, 1),
@@ -277,7 +281,7 @@ DB.input = (() => {
   }
   function aimDirection() {
     const p = gesture;
-    if (p && distance(p) > 10) return DB.motion.aim(p).direction;
+    if (p?.zone === 'blob' && distance(p) > 10) return DB.motion.aim(p).direction;
     return {
       x: DB.world.player.facing || 1,
       y: -0.2

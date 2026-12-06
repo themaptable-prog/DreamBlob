@@ -117,6 +117,48 @@
         "Remove the replacement before restoring.",
         "Adapt to current aiming, collision and state contracts."
       ]
+    },
+    {
+      "id": "grab-instant-pickup-v002",
+      "originalPath": "js/mechanics.js",
+      "symbols": [
+        "grab"
+      ],
+      "purpose": "Pick up the nearest orb or drop a held orb as an instant action.",
+      "reason": "Separate pickup, carrying and release lifecycle; consistently select eligible targets and disable both pickup and throw.",
+      "retiredInVersion": "0.03",
+      "replacement": "DB.carry and explicit throw commands",
+      "dependencies": [
+        "DB.world.player",
+        "DB.world.items",
+        "DB.motion.throwVelocity"
+      ],
+      "source": "  add({\n    id: 'grab',\n    label: 'Grab & throw',\n    instant: true,\n    help: 'Hold the blob near an orb to pick it up. Drag from the blob and release to throw, or tap off the blob to drop.',\n    can: p => !!p.held || DB.world.items.some(i => i.kind === 'orb' && Math.hypot(i.x - p.x, i.y - p.y) < p.r + i.w / 2 + 65),\n    enter(p) {\n      if (p.held) {\n        p.held = null;\n        return;\n      }\n      const orb = DB.world.items.filter(i => i.kind === 'orb').sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];\n      if (orb) p.held = orb.id;\n    }\n  });\n",
+      "restorationRequirements": [
+        "Preserve the grab enable/disable lifecycle.",
+        "Preserve shared throw positioning and preview calculations."
+      ]
+    },
+    {
+      "id": "throw-through-jump-v002",
+      "originalPath": "js/mechanics.js",
+      "symbols": [
+        "jump.held"
+      ],
+      "purpose": "Throw a carried orb before processing a jump.",
+      "reason": "Throw bypassed the grab switch and had no dedicated command or release positioning.",
+      "retiredInVersion": "0.03",
+      "replacement": "DB.carry and explicit throw commands",
+      "dependencies": [
+        "DB.world.player",
+        "DB.world.items",
+        "DB.motion.throwVelocity"
+      ],
+      "source": "    if (p.held) {\n      const orb = DB.world.items.find(i => i.id === p.held);\n      if (orb) {\n        Object.assign(orb, DB.motion.throwVelocity(data));\n      }\n      p.held = null;\n      DB.app.toast('Throw');\n      return;\n    }\n",
+      "restorationRequirements": [
+        "Preserve the grab enable/disable lifecycle.",
+        "Preserve shared throw positioning and preview calculations."
+      ]
     }
   ]
 }
