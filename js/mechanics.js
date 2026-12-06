@@ -88,6 +88,11 @@ DB.mechanicsController = (() => {
       if (command.action === 'throw') DB.carry.throwHeld(command.direction);else if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'slam') start('slam', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
         if (!p.floatUsed) start('float');else start('hover');
       } else if (command.action === 'tap') {
+        if (p.mode?.id === 'tether') {
+          end('tap release');
+          DB.app.toast('Tether released');
+          continue;
+        }
         if (p.mode?.id === 'spin') continue;
         if (p.held) DB.carry.drop();else if (DB.surfaceControl.attached(p) || p.grounded) {
           DB.surfaceControl.release(p, 'tap', true);
@@ -112,29 +117,31 @@ DB.mechanicsController = (() => {
       if (p.mode) m.update?.(p, p.mode, input, dt);
     }
     if (!p.mode && !(p.attachment?.pullRemaining > 0)) {
-      const contact = p.contacts.find(c => c.normal.y < -0.65) || p.contacts[0];
-      const wall = contact && Math.abs(contact.normal.x) > 0.65,
-        ceiling = contact && contact.normal.y > 0.65;
-      const canCrawl = !p.manualDetach && p.detach <= 0 && (wall && DB.value('move.wall') || ceiling && DB.value('move.ceiling') || !!p.attachment);
-      if (contact && p.detach <= 0 && (p.grounded || canCrawl)) {
-        const normal = contact.normal,
-          tangent = {
-            x: -normal.y,
-            y: normal.x
-          };
-        const direction = input.x * tangent.x + input.y * tangent.y;
-        const speed = p.grounded ? DB.value('move.speed') : DB.value('move.crawl');
-        const grip = contact.item.material === 'ice' ? 0.02 : contact.item.grip ?? 0.45;
-        const current = p.vx * tangent.x + p.vy * tangent.y,
-          target = direction * speed;
-        const next = current + DB.clamp(target - current, -DB.value('move.accel') * Math.max(0.03, grip) * dt, DB.value('move.accel') * Math.max(0.03, grip) * dt);
-        p.vx = tangent.x * next - normal.x * 6;
-        p.vy = tangent.y * next - normal.y * 6;
-        p.adhesion = canCrawl;
-      } else {
-        const target = input.x * DB.value('move.speed');
-        const accel = DB.value('move.accel') * DB.value('move.air') * dt;
-        if (Math.abs(input.x) > 0.02) p.vx += DB.clamp(target - p.vx, -accel, accel);else p.vx *= Math.pow(0.65, dt);
+      if (!DB.surfacePaths.drive(p, input, dt)) {
+        const contact = p.contacts.find(c => c.normal.y < -0.65) || p.contacts[0];
+        const wall = contact && Math.abs(contact.normal.x) > 0.65,
+          ceiling = contact && contact.normal.y > 0.65;
+        const canCrawl = !p.manualDetach && p.detach <= 0 && (wall && DB.value('move.wall') || ceiling && DB.value('move.ceiling') || !!p.attachment);
+        if (contact && p.detach <= 0 && (p.grounded || canCrawl)) {
+          const normal = contact.normal,
+            tangent = {
+              x: -normal.y,
+              y: normal.x
+            };
+          const direction = input.x * tangent.x + input.y * tangent.y;
+          const speed = p.grounded ? DB.value('move.speed') : wall && DB.value('move.wall') || ceiling && DB.value('move.ceiling') ? DB.value('move.crawl') : 0;
+          const grip = contact.item.material === 'ice' ? 0.02 : contact.item.grip ?? 0.45;
+          const current = p.vx * tangent.x + p.vy * tangent.y,
+            target = direction * speed;
+          const next = current + DB.clamp(target - current, -DB.value('move.accel') * Math.max(0.03, grip) * dt, DB.value('move.accel') * Math.max(0.03, grip) * dt);
+          p.vx = tangent.x * next - normal.x * 6;
+          p.vy = tangent.y * next - normal.y * 6;
+          p.adhesion = canCrawl;
+        } else {
+          const target = input.x * DB.value('move.speed');
+          const accel = DB.value('move.accel') * DB.value('move.air') * dt;
+          if (Math.abs(input.x) > 0.02) p.vx += DB.clamp(target - p.vx, -accel, accel);else p.vx *= Math.pow(0.65, dt);
+        }
       }
     }
     if (input.x) p.facing = Math.sign(input.x);
@@ -453,21 +460,23 @@ DB.mechanicsController = (() => {
   add({
     id: 'tether',
     label: 'Tether',
-    help: 'Drag the > icon toward a surface or anchor. Re-enter the blob to switch Grapple / Rope. Tap off the blob to release.',
+    help: 'Drag the > icon toward a surface or anchor. Re-enter the blob to switch Grapple / Rope. While connected, tap anywhere or the × icon to release. Grapple releases automatically on arrival or if blocked.',
     can(p, input) {
       const hit = DB.geometry.ray(p, input.direction, DB.world.items, DB.value('tether.range'), i => !i.broken && (i.kind === 'anchor' || i.kind === 'surface' && i.material !== 'hazard'));
       input.hit = hit;
       return !!hit;
     },
     enter(p, input) {
+      DB.surfaceControl.release(p, 'tether');
+      p.manualDetach = false;
+      p.detach = 0.2;
       const hit = input.hit;
       return {
         noGravity: input.tetherMode !== 'rope',
         targetId: hit.item.id,
-        local: DB.geometry.rotate({
-          x: hit.x - hit.item.x,
-          y: hit.y - hit.item.y
-        }, -(hit.item.rot || 0)),
+        local: DB.geometry.localPoint(hit.item, hit),
+        lastDistance: Infinity,
+        stalled: 0,
         x: hit.x,
         y: hit.y,
         length: Math.max(50, Math.hypot(hit.x - p.x, hit.y - p.y)),
@@ -480,17 +489,39 @@ DB.mechanicsController = (() => {
         DB.mechanicsController.end('target removed');
         return;
       }
-      const offset = DB.geometry.rotate(mode.local, target.rot || 0);
-      mode.x = target.x + offset.x;
-      mode.y = target.y + offset.y;
+      const anchor = DB.geometry.worldPoint(target, mode.local);
+      mode.x = anchor.x;
+      mode.y = anchor.y;
       if (mode.tetherMode === 'grapple') {
+        const distance = Math.hypot(mode.x - p.x, mode.y - p.y);
+        if (distance < p.r + 14) {
+          DB.mechanicsController.end('arrived');
+          DB.app.toast('Grapple arrived · released');
+          return;
+        }
+        mode.stalled = distance < mode.lastDistance - 0.5 ? 0 : mode.stalled + dt;
+        mode.lastDistance = distance;
+        if (mode.stalled > 0.4) {
+          DB.mechanicsController.end('blocked');
+          DB.app.toast('Grapple blocked · released');
+          return;
+        }
         const dir = DB.geometry.unit(mode.x - p.x, mode.y - p.y);
         p.vx = dir.x * DB.value('tether.pull');
         p.vy = dir.y * DB.value('tether.pull');
-        if (Math.hypot(mode.x - p.x, mode.y - p.y) < p.r + 12) DB.mechanicsController.end('arrived');
       } else {
         p.vx += input.x * 550 * dt;
         mode.length = DB.clamp(mode.length + input.y * 180 * dt, 50, DB.value('tether.range'));
+      }
+    },
+    exit(p, mode, reason) {
+      DB.surfaceControl.release(p, 'tether ' + reason);
+      p.manualDetach = true;
+      p.detach = 0.3;
+      p.adhesion = false;
+      if (reason === 'arrived' || reason === 'blocked') {
+        p.vx *= 0.2;
+        p.vy *= 0.2;
       }
     },
     afterPhysics(p, mode) {

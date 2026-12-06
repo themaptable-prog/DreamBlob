@@ -121,6 +121,197 @@ DB.levels = (() => {
     background: '#0a0c14',
     items: [surface('floor', 1000, 1100, 2000, 60)]
   });
+  workshop.name = 'The open dream';
+  workshop.width = 7200;
+  workshop.height = 3200;
+  workshop.items = workshop.items.filter(item => item.id !== 'wall-right');
+  const left = workshop.items.find(item => item.id === 'wall-left');
+  left.y = 1600;
+  left.h = 3200;
+  workshop.items.push(surface('outer-floor', 3600, 3060, 7200, 120), surface('outer-wall', 7220, 1600, 40, 3200), surface('gap-walk-a', 2680, 1120, 320, 100), surface('gap-walk-b', 3040, 1120, 320, 100), surface('curve-rise', 3500, 1040, 440, 220, {
+    points: [{
+      x: -220,
+      y: -30
+    }, {
+      x: 220,
+      y: -30
+    }, {
+      x: 220,
+      y: 190
+    }, {
+      x: -220,
+      y: 190
+    }],
+    edges: [{
+      cx: 0,
+      cy: -260
+    }, null, null, null]
+  }), surface('curve-bowl', 3970, 1590, 440, 240, {
+    points: [{
+      x: -220,
+      y: -100
+    }, {
+      x: 220,
+      y: -100
+    }, {
+      x: 220,
+      y: 140
+    }, {
+      x: -220,
+      y: 140
+    }],
+    edges: [{
+      cx: 0,
+      cy: 180
+    }, null, null, null]
+  }), surface('sphere-large', 4170, 1000, 320, 320, {
+    shape: 'ellipse'
+  }), surface('oval-tilt', 3600, 2130, 520, 180, {
+    shape: 'ellipse',
+    rot: -.25
+  }), surface('sphere-small', 4500, 1310, 180, 180, {
+    shape: 'ellipse'
+  }), surface('translation-diagonal', 4730, 1420, 300, 35, {
+    motion: {
+      dx: 340,
+      dy: -350,
+      period: 6,
+      phase: 0
+    }
+  }), surface('rotating-beam', 5390, 1000, 650, 40, {
+    animation: {
+      period: 8,
+      rotationSpeed: .4
+    }
+  }), surface('rotating-oval', 4470, 2190, 400, 150, {
+    shape: 'ellipse',
+    animation: {
+      period: 10,
+      rotate: Math.PI
+    }
+  }), surface('resize-platform', 6040, 1500, 290, 75, {
+    animation: {
+      period: 7,
+      resizeX: 1.1,
+      resizeY: 1.8
+    }
+  }), surface('shearing-block', 6590, 1000, 280, 240, {
+    animation: {
+      period: 6,
+      shearX: .8,
+      shearY: .2,
+      rotate: .15
+    }
+  }), surface('morphing-curve', 5020, 2210, 440, 210, {
+    points: [{
+      x: -220,
+      y: -30
+    }, {
+      x: 220,
+      y: -30
+    }, {
+      x: 220,
+      y: 180
+    }, {
+      x: -220,
+      y: 180
+    }],
+    edges: [{
+      cx: 0,
+      cy: -140
+    }, null, null, null],
+    animation: {
+      period: 7,
+      curve: 180
+    }
+  }), surface('moving-round', 5800, 2150, 240, 240, {
+    shape: 'ellipse',
+    animation: {
+      period: 6,
+      translateX: 260,
+      translateY: -160,
+      resizeX: .45
+    }
+  }), surface('gap-wall-a', 6100, 2440, 45, 180), surface('gap-wall-b', 6100, 2220, 45, 180), surface('long-roof-a', 5620, 1850, 320, 35), surface('long-roof-b', 5980, 1850, 320, 35), surface('high-perch', 6560, 580, 640, 35), surface('far-landing', 6700, 2790, 500, 45), {
+    id: 'anchor-roaming',
+    kind: 'anchor',
+    x: 4870,
+    y: 560,
+    w: 24,
+    h: 24,
+    rot: 0,
+    animation: {
+      period: 7,
+      translateX: 360,
+      translateY: 140
+    }
+  }, {
+    id: 'anchor-far',
+    kind: 'anchor',
+    x: 6390,
+    y: 1550,
+    w: 24,
+    h: 24,
+    rot: 0
+  }, {
+    id: 'far-checkpoint',
+    kind: 'checkpoint',
+    x: 6070,
+    y: 2900,
+    w: 26,
+    h: 60,
+    rot: 0
+  }, {
+    id: 'far-goal',
+    kind: 'goal',
+    x: 6820,
+    y: 2720,
+    w: 36,
+    h: 80,
+    rot: 0
+  });
+  for (let i = 0; i < 9; i++) workshop.items.push({
+    id: 'explore-orb-' + i,
+    kind: 'orb',
+    x: 2900 + i * 430,
+    y: 2900,
+    w: 34 + i % 3 * 8,
+    h: 34 + i % 3 * 8,
+    rot: 0
+  });
+  workshop.labels = [{
+    x: 120,
+    y: 970,
+    text: 'FIRST STEPS'
+  }, {
+    x: 2520,
+    y: 950,
+    text: 'SMALL GAPS · KEEP WALKING'
+  }, {
+    x: 3290,
+    y: 610,
+    text: 'CURVE GARDEN'
+  }, {
+    x: 4550,
+    y: 1790,
+    text: 'MOVING MATTER'
+  }, {
+    x: 5850,
+    y: 540,
+    text: 'ROTATE / RESIZE / TRANSFORM'
+  }, {
+    x: 5440,
+    y: 2010,
+    text: 'CEILING + WALL CONNECTIONS'
+  }, {
+    x: 3180,
+    y: 2820,
+    text: 'THE LONG FLOOR'
+  }, {
+    x: 6460,
+    y: 2600,
+    text: 'THE FAR DREAM'
+  }];
   return {
     builtins: [workshop],
     blank

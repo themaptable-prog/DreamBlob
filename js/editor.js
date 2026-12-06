@@ -5,6 +5,7 @@ DB.editor = (() => {
   let active = false,
     selected = null,
     vertex = -1,
+    edge = -1,
     drag = null,
     pinch = null,
     history = [],
@@ -68,7 +69,24 @@ DB.editor = (() => {
     });
   }
   function handles(item) {
-    return item.points ? G.points(item) : G.points(item);
+    return G.editVertices(item);
+  }
+  function curveHandles(item) {
+    if (!item.points) return [];
+    return item.points.map((a, index) => {
+      const b = item.points[(index + 1) % item.points.length],
+        control = item.edges?.[index];
+      return {
+        index,
+        point: G.worldPoint(item, control ? {
+          x: control.cx,
+          y: control.cy
+        } : {
+          x: (a.x + b.x) / 2,
+          y: (a.y + b.y) / 2
+        })
+      };
+    });
   }
   function down(e, pointers) {
     if (pointers.size === 2) {
@@ -104,6 +122,20 @@ DB.editor = (() => {
           before: DB.clone(item),
           start: w
         };
+        return;
+      }
+      const curve = curveHandles(item).find(handle => Math.hypot(w.x - handle.point.x, w.y - handle.point.y) < r);
+      if (curve) {
+        checkpoint();
+        edge = curve.index;
+        drag = {
+          type: 'curve',
+          index: edge,
+          id: e.pointerId,
+          before: DB.clone(item),
+          start: w
+        };
+        refresh();
         return;
       }
       if (Math.hypot(w.x - rot.x, w.y - rot.y) < r) {
@@ -196,21 +228,23 @@ DB.editor = (() => {
     }
     if (drag.type === 'rotate') item.rot = Math.round(Math.atan2(w.y - item.y, w.x - item.x) / (Math.PI / 180 * 5)) * (Math.PI / 180 * 5) + Math.PI / 2;
     if (drag.type === 'resize') {
-      const local = G.rotate({
-        x: w.x - item.x,
-        y: w.y - item.y
-      }, -item.rot);
+      const local = G.localPoint(item, w);
       item.w = Math.max(8, Math.abs(snap(local.x)) * 2);
       item.h = Math.max(8, Math.abs(snap(local.y)) * 2);
     }
     if (drag.type === 'vertex') {
-      const local = G.rotate({
-        x: w.x - item.x,
-        y: w.y - item.y
-      }, -item.rot);
+      const local = G.localPoint(item, w);
       item.points[drag.index] = {
         x: snap(local.x),
         y: snap(local.y)
+      };
+    }
+    if (drag.type === 'curve') {
+      const local = G.localPoint(item, w);
+      item.edges ||= Array(item.points.length).fill(null);
+      item.edges[drag.index] = {
+        cx: snap(local.x),
+        cy: snap(local.y)
       };
     }
     changed();
@@ -255,18 +289,23 @@ DB.editor = (() => {
     pinch = null;
   }
   function rotationHandle(item) {
-    const offset = G.rotate({
+    return G.worldPoint(item, {
       x: 0,
       y: -item.h / 2 - 28 / camera.scale
-    }, item.rot || 0);
-    return {
-      x: item.x + offset.x,
-      y: item.y + offset.y
-    };
+    });
   }
   function mutate(fn) {
     checkpoint();
-    fn();
+    try {
+      fn();
+      DB.world.validate(DB.world.definition);
+    } catch (error) {
+      const previous = history.pop();
+      DB.world.setDefinition(previous.level);
+      DB.app.toast('Edit reverted: ' + error.message);
+      refresh();
+      return;
+    }
     changed();
     refresh();
     DB.diagnostics.record('editor:command', {
@@ -474,6 +513,9 @@ DB.editor = (() => {
         if (item.points) {
           const factor = v / item.w;
           item.points.forEach(p => p.x *= factor);
+          item.edges?.forEach(e => {
+            if (e) e.cx *= factor;
+          });
         }
         item.w = v;
       }, {
@@ -484,6 +526,9 @@ DB.editor = (() => {
         if (item.points) {
           const factor = v / item.h;
           item.points.forEach(p => p.y *= factor);
+          item.edges?.forEach(e => {
+            if (e) e.cy *= factor;
+          });
         }
         item.h = v;
       }, {
@@ -510,6 +555,21 @@ DB.editor = (() => {
         });
         const tools = document.createElement('div');
         tools.className = 'control';
+        tools.append(button(item.animation ? 'Remove animation' : 'Add animation', () => mutate(() => {
+          if (item.animation) delete item.animation;else item.animation = {
+            period: 6,
+            phase: 0,
+            translateX: 0,
+            translateY: 0,
+            rotate: 0,
+            rotationSpeed: 0,
+            resizeX: 0,
+            resizeY: 0,
+            shearX: 0,
+            shearY: 0,
+            curve: 0
+          };
+        })));
         tools.append(button(item.motion ? 'Remove motion' : 'Add motion', () => mutate(() => {
           if (item.motion) delete item.motion;else item.motion = {
             dx: 180,
@@ -519,31 +579,41 @@ DB.editor = (() => {
           };
         })));
         if (!item.points) tools.append(button('Convert to polygon', () => mutate(() => {
-          item.points = [{
-            x: -item.w / 2,
-            y: -item.h / 2
-          }, {
-            x: item.w / 2,
-            y: -item.h / 2
-          }, {
-            x: item.w / 2,
-            y: item.h / 2
-          }, {
-            x: -item.w / 2,
-            y: item.h / 2
-          }];
+          const outline = G.localPoints(item),
+            stride = Math.max(1, Math.ceil(outline.length / 32));
+          item.points = outline.filter((_, index) => index % stride === 0);
+          delete item.shape;
+          delete item.edges;
         })));else {
           tools.append(button('+ Vertex', () => mutate(() => {
             const index = vertex < 0 ? 0 : vertex,
               a = item.points[index],
-              b = item.points[(index + 1) % item.points.length];
-            item.points.splice(index + 1, 0, {
+              b = item.points[(index + 1) % item.points.length],
+              control = item.edges?.[index];
+            item.edges ||= Array(item.points.length).fill(null);
+            const midpoint = control ? {
+              x: (a.x + 2 * control.cx + b.x) / 4,
+              y: (a.y + 2 * control.cy + b.y) / 4
+            } : {
               x: (a.x + b.x) / 2,
               y: (a.y + b.y) / 2
-            });
+            };
+            item.points.splice(index + 1, 0, midpoint);
+            item.edges[index] = control ? {
+              cx: (a.x + control.cx) / 2,
+              cy: (a.y + control.cy) / 2
+            } : null;
+            item.edges.splice(index + 1, 0, control ? {
+              cx: (b.x + control.cx) / 2,
+              cy: (b.y + control.cy) / 2
+            } : null);
             vertex = index + 1;
           })));
           const removeVertex = button('− Vertex', () => mutate(() => {
+            if (item.edges) {
+              item.edges[(vertex - 1 + item.points.length) % item.points.length] = null;
+              item.edges.splice(vertex, 1);
+            }
             item.points.splice(vertex, 1);
             vertex = -1;
           }));
@@ -551,6 +621,66 @@ DB.editor = (() => {
           tools.append(removeVertex);
         }
         panel.append(tools);
+      }
+      if (item.points) {
+        const index = edge >= 0 && edge < item.points.length ? edge : Math.max(0, vertex);
+        const row = document.createElement('div');
+        row.className = 'control control-row';
+        const label = document.createElement('label');
+        label.textContent = 'Curve edge';
+        const select = document.createElement('select');
+        item.points.forEach((p, index) => {
+          const option = document.createElement('option');
+          option.value = index;
+          option.textContent = String(index + 1);
+          select.append(option);
+        });
+        select.value = index;
+        select.onchange = () => {
+          edge = Number(select.value);
+          refresh();
+        };
+        row.append(label, select);
+        panel.append(row);
+        const a = item.points[index],
+          b = item.points[(index + 1) % item.points.length];
+        panel.append(button(item.edges?.[index] ? 'Straighten edge' : 'Curve edge', () => mutate(() => {
+          item.edges ||= Array(item.points.length).fill(null);
+          item.edges[index] = item.edges[index] ? null : {
+            cx: (a.x + b.x) / 2,
+            cy: (a.y + b.y) / 2 - 50
+          };
+          edge = index;
+        })));
+        if (item.edges?.[index]) {
+          field(panel, 'Control X', item.edges[index].cx, v => item.edges[index].cx = v);
+          field(panel, 'Control Y', item.edges[index].cy, v => item.edges[index].cy = v);
+        }
+      }
+      if (item.kind === 'surface') {
+        const transform = item.transform || {
+          scaleX: 1,
+          scaleY: 1,
+          shearX: 0,
+          shearY: 0
+        };
+        for (const [key, label, defaultValue] of [['scaleX', 'Scale X', 1], ['scaleY', 'Scale Y', 1], ['shearX', 'Shear X', 0], ['shearY', 'Shear Y', 0]]) field(panel, label, transform[key] ?? defaultValue, v => {
+          item.transform = {
+            ...transform,
+            [key]: v
+          };
+        }, {
+          min: key.startsWith('scale') ? .15 : -2,
+          max: key.startsWith('scale') ? 8 : 2,
+          step: .05
+        });
+      }
+      if (item.animation) {
+        for (const [key, label, min, max, step] of [['period', 'Animation period', .2, 120, .1], ['translateX', 'Translate X', -2000, 2000, 10], ['translateY', 'Translate Y', -2000, 2000, 10], ['rotate', 'Rotate sweep (rad)', -6.28, 6.28, .05], ['rotationSpeed', 'Spin (rad/s)', -3, 3, .05], ['resizeX', 'Resize X', -.8, 4, .05], ['resizeY', 'Resize Y', -.8, 4, .05], ['shearX', 'Animate shear X', -2, 2, .05], ['shearY', 'Animate shear Y', -2, 2, .05], ['curve', 'Curve morph', -500, 500, 5]]) field(panel, label, item.animation[key] ?? (key === 'period' ? 6 : 0), v => item.animation[key] = v, {
+          min,
+          max,
+          step
+        });
       }
       if (item.motion) {
         field(panel, 'Move X', item.motion.dx, v => item.motion.dx = v);
@@ -563,7 +693,7 @@ DB.editor = (() => {
       }
       const note = document.createElement('p');
       note.className = 'note';
-      note.textContent = 'Drag the body to move. Drag a corner or polygon vertex to reshape. The round handle rotates.';
+      note.textContent = 'Drag the body, corners or polygon vertices. Blue edge handles create curves. The round handle rotates.';
       panel.append(note);
     } else {
       const d = DB.world.definition;
@@ -625,6 +755,7 @@ DB.editor = (() => {
     camera,
     selection,
     rotationHandle,
+    curveHandles,
     toggle,
     down,
     move,
@@ -736,3 +867,55 @@ DB.editor = (() => {
     }
   }]) DB.tools.add(tool);
 })();
+DB.tools.add({
+  id: 'sphere',
+  label: 'Circle / sphere',
+  defaults: {
+    kind: 'surface',
+    shape: 'ellipse',
+    w: 240,
+    h: 240,
+    material: 'solid',
+    grip: .45
+  }
+});
+DB.tools.add({
+  id: 'ellipse',
+  label: 'Ellipse',
+  defaults: {
+    kind: 'surface',
+    shape: 'ellipse',
+    w: 360,
+    h: 140,
+    material: 'solid',
+    grip: .45
+  }
+});
+DB.tools.add({
+  id: 'curved-platform',
+  label: 'Curved polygon',
+  defaults: {
+    kind: 'surface',
+    w: 360,
+    h: 150,
+    material: 'solid',
+    grip: .45,
+    points: [{
+      x: -180,
+      y: -30
+    }, {
+      x: 180,
+      y: -30
+    }, {
+      x: 180,
+      y: 120
+    }, {
+      x: -180,
+      y: 120
+    }],
+    edges: [{
+      cx: 0,
+      cy: -150
+    }, null, null, null]
+  }
+});

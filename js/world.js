@@ -30,7 +30,8 @@ DB.world = (() => {
       attachment: null,
       manualDetach: false,
       reach: null,
-      splash: null
+      splash: null,
+      walkSurface: null
     };
   }
   const instantiate = item => ({
@@ -86,6 +87,18 @@ DB.world = (() => {
       if (i.strength != null && (!finite(i.strength) || i.strength < 1 || i.strength > 3)) throw Error('Invalid strength');
       if (i.points && (!Array.isArray(i.points) || i.points.length < 3 || i.points.length > 64 || i.points.some(p => !finite(p.x) || !finite(p.y)))) throw Error('Invalid polygon: ' + i.id);
       if (i.points && !G.validPolygon(i.points)) throw Error('Polygon crosses itself or has no area: ' + i.id);
+      if (i.shape != null && !['rect', 'ellipse'].includes(i.shape)) throw Error('Unknown shape: ' + i.id);
+      if (i.edges && (!Array.isArray(i.edges) || i.edges.length > (i.points?.length || 4) || i.edges.some(e => e && (!finite(e.cx) || !finite(e.cy) || Math.abs(e.cx) > 100000 || Math.abs(e.cy) > 100000)))) throw Error('Invalid curved edges: ' + i.id);
+      if (i.edges && !G.validPolygon(G.localPoints(i))) throw Error('Curve crosses its outline: ' + i.id);
+      if (i.transform) {
+        for (const key of ['scaleX', 'scaleY']) if (i.transform[key] != null && (!finite(i.transform[key]) || i.transform[key] < 0.15 || i.transform[key] > 8)) throw Error('Invalid scale: ' + i.id);
+        for (const key of ['shearX', 'shearY']) if (i.transform[key] != null && (!finite(i.transform[key]) || Math.abs(i.transform[key]) > 2)) throw Error('Invalid shear: ' + i.id);
+      }
+      if (i.animation) {
+        for (const [key, value] of Object.entries(i.animation)) if (!['period', 'phase', 'translateX', 'translateY', 'rotate', 'rotationSpeed', 'resizeX', 'resizeY', 'shearX', 'shearY', 'curve'].includes(key) || !finite(value)) throw Error('Invalid animation: ' + i.id);
+        if (i.animation.period != null && i.animation.period < 0.2) throw Error('Animation period too short');
+        for (const key of ['resizeX', 'resizeY']) if (i.animation[key] != null && (i.animation[key] < -0.8 || i.animation[key] > 4)) throw Error('Invalid animated resize');
+      }
       if (i.motion && (![i.motion.dx, i.motion.dy, i.motion.period, i.motion.phase].every(finite) || i.motion.period < 0.2)) throw Error('Invalid movement: ' + i.id);
     }
     return level;
@@ -146,17 +159,46 @@ DB.world = (() => {
     }
   }
   function updateMoving(dt) {
-    for (const i of items) {
-      i.previousX = i.x;
-      i.previousY = i.y;
-      const def = definition.items.find(d => d.id === i.id);
-      if (def.motion) {
-        const f = (1 - Math.cos(time * Math.PI * 2 / def.motion.period + def.motion.phase)) / 2;
-        i.x = def.x + def.motion.dx * f;
-        i.y = def.y + def.motion.dy * f;
+    const riders = [];
+    for (const body of [player, ...items.filter(i => i.kind === 'orb' && i.id !== player.held)]) {
+      if (body === player && (body.manualDetach || body.detach > 0 || body.mode && !(body.mode.id === 'spin' && body.mode.sticky) || body.mode?.bridge || body.walkSurface?.bridge)) continue;
+      const support = body.contacts?.find(c => body.mode?.surfaceId ? c.item.id === body.mode.surfaceId : c.normal.y < -.65 || body === player && body.adhesion);
+      if (support) riders.push({
+        body,
+        item: support.item,
+        point: G.localPoint(support.item, support.point),
+        normal: G.localNormal(support.item, support.normal),
+        oldPoint: {
+          ...support.point
+        },
+        oldNormal: {
+          ...support.normal
+        }
+      });
+    }
+    for (const item of items) {
+      item.previousX = item.x;
+      item.previousY = item.y;
+      const authored = definition.items.find(d => d.id === item.id);
+      if (authored.motion || authored.animation) Object.assign(item, G.animated(authored, time));
+      item.dx = item.x - item.previousX;
+      item.dy = item.y - item.previousY;
+    }
+    for (const rider of riders) {
+      const point = G.worldPoint(rider.item, rider.point),
+        normal = G.worldNormal(rider.item, rider.normal);
+      rider.body.x += point.x - rider.oldPoint.x + (normal.x - rider.oldNormal.x) * rider.body.r;
+      rider.body.y += point.y - rider.oldPoint.y + (normal.y - rider.oldNormal.y) * rider.body.r;
+      for (const contact of rider.body.contacts || []) if (contact.item.id === rider.item.id) {
+        contact.point = point;
+        contact.normal = normal;
       }
-      i.dx = i.x - i.previousX;
-      i.dy = i.y - i.previousY;
+      if (rider.body.mode?.normal) rider.body.mode.normal = {
+        ...normal
+      };
+      if (rider.body.walkSurface?.normal) rider.body.walkSurface.normal = {
+        ...normal
+      };
     }
   }
   function integrate(body, dt, gravity = true, context = {}) {
@@ -175,21 +217,14 @@ DB.world = (() => {
     time += dt;
     const p = player;
     p.detach = Math.max(0, p.detach - dt);
-    const oldContacts = p.contacts;
     updateMoving(dt);
-    if (!p.mode && p.detach === 0) {
-      const ride = oldContacts.find(c => c.normal.y < -0.65 || Math.abs(c.normal.x) > 0.7);
-      if (ride) {
-        p.x += ride.item.dx;
-        p.y += ride.item.dy;
-      }
-    }
     DB.surfaceControl.before(p, dt);
     p.coyote = p.grounded ? DB.settings.get('jump.coyote')?.value || 0 : Math.max(0, p.coyote - dt);
     const input = DB.input.frame();
     DB.mechanicsController.update(input, dt);
     integrate(p, dt, !p.mode?.noGravity && !p.adhesion);
     DB.mechanicsController.afterPhysics(input, dt);
+    if (!p.mode) DB.surfacePaths.followWalk(p, dt);
     DB.surfaceControl.after(p);
     if (p.grounded) {
       p.manualDetach = false;
@@ -294,7 +329,7 @@ DB.world = (() => {
     for (const item of predictedItems) {
       cache(item);
       const authored = definition.items.find(d => d.id === item.id);
-      if (authored?.motion) moving.push({
+      if (authored?.motion || authored?.animation) moving.push({
         item,
         authored
       });
@@ -318,9 +353,7 @@ DB.world = (() => {
         item,
         authored
       } of moving) {
-        const f = (1 - Math.cos((time + (frame + 1) * dt) * Math.PI * 2 / authored.motion.period + authored.motion.phase)) / 2;
-        item.x = authored.x + authored.motion.dx * f;
-        item.y = authored.y + authored.motion.dy * f;
+        Object.assign(item, G.animated(authored, time + (frame + 1) * dt));
         cache(item);
       }
       if (body.mode) {

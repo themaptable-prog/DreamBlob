@@ -205,7 +205,7 @@ DB.app = (() => {
     group: 'Settings files',
     label: 'Restore default settings',
     run() {
-      for (const s of DB.settings.all()) s.set(s.default);
+      DB.preferences.reset();
       DB.devMenu.refresh();
       toast('Defaults restored');
     }

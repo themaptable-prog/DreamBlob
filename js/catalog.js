@@ -35,6 +35,8 @@
   n('move.accel', 'Movement', 'Acceleration', 1800, 100, 5000, 50);
   n('move.air', 'Movement', 'Air steering', 0.35, 0, 1, 0.05);
   n('move.crawl', 'Movement', 'Crawl speed', 170, 20, 450, 5);
+  b('move.sticky', 'Movement', 'Follow surface edges', true);
+  n('move.gap', 'Movement', 'Maximum surface gap', 64, 0, 150, 2);
   b('move.wall', 'Movement', 'Wall crawl', true);
   b('move.ceiling', 'Movement', 'Ceiling crawl', true);
   n('jump.speed', 'Jump', 'Jump impulse', 540, 150, 1000, 10);

@@ -320,9 +320,9 @@ DB.render = (() => {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const [id, text, color] of [['tether', '›', T.blue], ['magnetism', '◉', T.pink]]) {
-        if (!DB.settings.get('ability.' + id)?.value || id === 'tether' && p.mode?.id === 'tether') continue;
+        if (!DB.settings.get('ability.' + id)?.value) continue;
         circle(z[id].x, z[id].y, 16, '#111b28d9', color + '66');
-        label(text, z[id].x, z[id].y + 1, color, id === 'tether' ? 27 : 16);
+        label(id === 'tether' && p.mode?.id === 'tether' ? '×' : text, z[id].x, z[id].y + 1, color, id === 'tether' ? 27 : 16);
       }
       ctx.restore();
       if (gesture && !gesture.slamHandled && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
@@ -414,16 +414,20 @@ DB.render = (() => {
     ctx.strokeStyle = T.mint;
     ctx.lineWidth = 2 / camera.scale;
     ctx.stroke();
-    G.points(selected).forEach((pt, index) => circle(pt.x, pt.y, 6 / camera.scale, DB.editor.vertex === index ? T.gold : '#112b28', T.mint));
+    G.editVertices(selected).forEach((pt, index) => circle(pt.x, pt.y, 6 / camera.scale, DB.editor.vertex === index ? T.gold : '#112b28', T.mint));
+    for (const handle of DB.editor.curveHandles(selected)) {
+      const a = G.editVertices(selected)[handle.index],
+        b = G.editVertices(selected)[(handle.index + 1) % selected.points.length];
+      line(a, handle.point, '#85b8f633', 1 / camera.scale);
+      line(b, handle.point, '#85b8f633', 1 / camera.scale);
+      circle(handle.point.x, handle.point.y, 4 / camera.scale, '#162c40', T.blue);
+    }
     const rot = DB.editor.rotationHandle(selected),
-      top = G.rotate({
+      top = G.worldPoint(selected, {
         x: 0,
         y: -selected.h / 2
-      }, selected.rot || 0);
-    line({
-      x: selected.x + top.x,
-      y: selected.y + top.y
-    }, rot, T.mint, 1 / camera.scale);
+      });
+    line(top, rot, T.mint, 1 / camera.scale);
     circle(rot.x, rot.y, 6 / camera.scale, '#12232c', T.blue);
     label(selected.id, selected.x + selected.w / 2 + 10 / camera.scale, selected.y, T.mint, 10 / camera.scale);
     if (selected.motion) {
@@ -454,10 +458,19 @@ DB.render = (() => {
       ctx.fillStyle = '#6d88a524';
       for (let x = Math.floor(minX / step) * step; x < minX + width / camera.scale; x += step) for (let y = Math.floor(minY / step) * step; y < minY + height / camera.scale; y += step) ctx.fillRect(x, y, 1.5 / camera.scale, 1.5 / camera.scale);
     }
+    for (const area of DB.world.definition.labels || []) label(area.text, area.x, area.y, area.color || '#687a9488', 14);
     for (const i of DB.world.items) {
       if (i.broken) continue;
-      const visible = toScreen(i);
-      if (visible.x + i.w * camera.scale < 0 || visible.x - i.w * camera.scale > width || visible.y + i.h * camera.scale < 0 || visible.y - i.h * camera.scale > height) continue;
+      const bound = G.bounds(i),
+        min = toScreen({
+          x: bound.minX,
+          y: bound.minY
+        }),
+        max = toScreen({
+          x: bound.maxX,
+          y: bound.maxY
+        });
+      if (max.x < 0 || min.x > width || max.y < 0 || min.y > height) continue;
       item(i);
       if (DB.value('debug.bounds')) {
         path(G.points(i));
@@ -498,7 +511,7 @@ DB.render = (() => {
     ctx.restore();
     overlays();
     const p = DB.world.player;
-    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : (p.mode?.id === 'spin' ? 'SPIN · ' + (p.mode.sticky ? 'STICKY' : 'FREE') : p.mode?.id.toUpperCase()) || (p.attachment ? 'ENGAGED' : p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
+    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : (p.mode?.id === 'spin' ? 'SPIN · ' + (p.mode.sticky ? 'STICKY' : 'FREE') : p.mode?.id.toUpperCase()) || (p.attachment ? 'ENGAGED' : p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.mode?.id === 'tether' ? 'tap anywhere to release' : p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
     if (DB.app.paused && !DB.app.devOpen && !DB.editor.active && !document.getElementById('modal').open) {
       ctx.textAlign = 'center';
       label('PAUSED', width / 2, height / 2, T.mint, 18);

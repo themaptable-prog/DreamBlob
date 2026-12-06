@@ -3,7 +3,7 @@
 window.DB = (() => {
   const meta = Object.freeze({
     name: 'Dream Blob',
-    version: '0.04',
+    version: '0.05',
     format: 1,
     edition: 'standalone'
   });
@@ -52,15 +52,22 @@ window.DB = (() => {
       ...def,
       value: def.default
     };
+    item.normalize = value => {
+      if (def.type === 'boolean') {
+        if (typeof value !== 'boolean') throw Error('Invalid switch ' + def.id);
+        return value;
+      }
+      if (def.type === 'select') {
+        if (!def.options.some(option => (option.value ?? option) === value)) throw Error('Invalid setting ' + def.id);
+        return value;
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw Error('Invalid number for ' + def.id);
+      return clamp(value, def.min, def.max);
+    };
     item.set = value => {
       const before = item.value;
-      if (def.type === 'boolean') value = Boolean(value);else if (def.type === 'select') {
-        if (!def.options.some(option => (option.value ?? option) === value)) throw Error('Invalid setting ' + def.id);
-      } else {
-        value = Number(value);
-        if (!Number.isFinite(value)) throw Error('Invalid number for ' + def.id);
-        value = clamp(value, def.min, def.max);
-      }
+      if (def.type === 'number' && typeof value === 'string' && value.trim()) value = Number(value);
+      value = item.normalize(value);
       item.value = value;
       if (value !== before) {
         events.emit('setting:changed', {
@@ -71,6 +78,7 @@ window.DB = (() => {
         def.changed?.(value);
       }
     };
+    DB.preferences?.register(item);
     settings.add(item);
     return item;
   }

@@ -17,8 +17,9 @@ DB.geometry = (() => {
     x: p.x * Math.cos(angle) - p.y * Math.sin(angle),
     y: p.x * Math.sin(angle) + p.y * Math.cos(angle)
   });
-  function points(item) {
-    const local = item.points || [{
+  const cache = new WeakMap();
+  function rectangle(item) {
+    return [{
       x: -item.w / 2,
       y: -item.h / 2
     }, {
@@ -31,13 +32,154 @@ DB.geometry = (() => {
       x: -item.w / 2,
       y: item.h / 2
     }];
-    return local.map(p => {
-      const r = rotate(p, item.rot || 0);
-      return {
-        x: item.x + r.x,
-        y: item.y + r.y
-      };
+  }
+  function localPoints(item) {
+    if (item.shape === 'ellipse') {
+      const count = Math.max(48, Math.min(160, Math.ceil(Math.max(item.w, item.h) / 5)));
+      return Array.from({
+        length: count
+      }, (_, i) => ({
+        x: Math.cos(i / count * Math.PI * 2) * item.w / 2,
+        y: Math.sin(i / count * Math.PI * 2) * item.h / 2
+      }));
+    }
+    const vertices = item.points || rectangle(item),
+      result = [];
+    for (let i = 0; i < vertices.length; i++) {
+      const start = vertices[i],
+        end = vertices[(i + 1) % vertices.length],
+        edge = item.edges?.[i];
+      result.push({
+        ...start
+      });
+      if (!edge) continue;
+      const bend = Math.hypot(edge.cx - (start.x + end.x) / 2, edge.cy - (start.y + end.y) / 2);
+      const steps = Math.max(6, Math.min(64, Math.ceil(Math.sqrt(bend) * 2)));
+      for (let j = 1; j < steps; j++) {
+        const t = j / steps,
+          u = 1 - t;
+        result.push({
+          x: u * u * start.x + 2 * u * t * edge.cx + t * t * end.x,
+          y: u * u * start.y + 2 * u * t * edge.cy + t * t * end.y
+        });
+      }
+    }
+    return result;
+  }
+  function worldPoint(item, p) {
+    const transform = item.transform || {};
+    let x = p.x * (transform.scaleX ?? 1),
+      y = p.y * (transform.scaleY ?? 1);
+    x += (transform.shearX || 0) * y;
+    y += (transform.shearY || 0) * x;
+    const r = rotate({
+      x,
+      y
+    }, item.rot || 0);
+    return {
+      x: item.x + r.x,
+      y: item.y + r.y
+    };
+  }
+  function localPoint(item, p) {
+    const transform = item.transform || {},
+      q = rotate({
+        x: p.x - item.x,
+        y: p.y - item.y
+      }, -(item.rot || 0));
+    q.y -= (transform.shearY || 0) * q.x;
+    q.x -= (transform.shearX || 0) * q.y;
+    return {
+      x: q.x / (transform.scaleX ?? 1),
+      y: q.y / (transform.scaleY ?? 1)
+    };
+  }
+  function matrix(item) {
+    const origin = worldPoint(item, {
+        x: 0,
+        y: 0
+      }),
+      x = worldPoint(item, {
+        x: 1,
+        y: 0
+      }),
+      y = worldPoint(item, {
+        x: 0,
+        y: 1
+      });
+    return {
+      a: x.x - origin.x,
+      b: y.x - origin.x,
+      c: x.y - origin.y,
+      d: y.y - origin.y
+    };
+  }
+  function worldNormal(item, n) {
+    const m = matrix(item);
+    return unit(m.d * n.x - m.c * n.y, -m.b * n.x + m.a * n.y);
+  }
+  function localNormal(item, n) {
+    const m = matrix(item);
+    return unit(m.a * n.x + m.c * n.y, m.b * n.x + m.d * n.y);
+  }
+  function contour(item) {
+    const key = [item.x, item.y, item.w, item.h, item.rot, item.shape, JSON.stringify(item.transform), JSON.stringify(item.points), JSON.stringify(item.edges)].join('|');
+    const previous = cache.get(item);
+    if (previous?.key === key) return previous;
+    const points = localPoints(item).map(p => worldPoint(item, p));
+    const area = points.reduce((sum, p, i) => {
+      const next = points[(i + 1) % points.length];
+      return sum + p.x * next.y - next.x * p.y;
+    }, 0);
+    const normals = points.map((p, i) => {
+      const next = points[(i + 1) % points.length];
+      const sign = area >= 0 ? 1 : -1;
+      return unit((next.y - p.y) * sign, (p.x - next.x) * sign);
     });
+    const entry = {
+      key,
+      points,
+      normals,
+      minX: Math.min(...points.map(p => p.x)),
+      maxX: Math.max(...points.map(p => p.x)),
+      minY: Math.min(...points.map(p => p.y)),
+      maxY: Math.max(...points.map(p => p.y))
+    };
+    cache.set(item, entry);
+    return entry;
+  }
+  const points = item => contour(item).points;
+  const editVertices = item => (item.points || rectangle(item)).map(p => worldPoint(item, p));
+  function animated(item, time) {
+    const result = {
+      x: item.x,
+      y: item.y,
+      rot: item.rot || 0,
+      transform: {
+        ...(item.transform || {})
+      }
+    };
+    if (item.motion) {
+      const f = (1 - Math.cos(time * Math.PI * 2 / item.motion.period + item.motion.phase)) / 2;
+      result.x += item.motion.dx * f;
+      result.y += item.motion.dy * f;
+    }
+    const a = item.animation;
+    if (a) {
+      const f = (1 - Math.cos(time * Math.PI * 2 / (a.period || 6) + (a.phase || 0))) / 2;
+      result.x += (a.translateX || 0) * f;
+      result.y += (a.translateY || 0) * f;
+      result.rot += (a.rotate || 0) * f + (a.rotationSpeed || 0) * time;
+      result.transform.scaleX = (item.transform?.scaleX ?? 1) * (1 + (a.resizeX || 0) * f);
+      result.transform.scaleY = (item.transform?.scaleY ?? 1) * (1 + (a.resizeY || 0) * f);
+      result.transform.shearX = (item.transform?.shearX || 0) + (a.shearX || 0) * f;
+      result.transform.shearY = (item.transform?.shearY || 0) + (a.shearY || 0) * f;
+      if (a.curve && item.edges) result.edges = item.edges.map(e => e ? {
+        cx: e.cx,
+        cy: e.cy + a.curve * f
+      } : null);
+    }
+    return result;
   }
   function inside(p, poly) {
     let result = false;
@@ -58,7 +200,9 @@ DB.geometry = (() => {
     };
   }
   function contact(body, surface, skin = 0, vertices = null) {
-    const poly = vertices || points(surface),
+    const shape = vertices ? null : contour(surface);
+    if (shape && (body.x + body.r + skin < shape.minX || body.x - body.r - skin > shape.maxX || body.y + body.r + skin < shape.minY || body.y - body.r - skin > shape.maxY)) return null;
+    const poly = vertices || shape.points,
       isInside = inside(body, poly);
     let best = Infinity,
       hit;
@@ -183,6 +327,14 @@ DB.geometry = (() => {
     dot,
     rotate,
     points,
+    localPoints,
+    contour,
+    editVertices,
+    worldPoint,
+    localPoint,
+    worldNormal,
+    localNormal,
+    animated,
     inside,
     closest,
     contact,

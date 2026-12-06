@@ -50,6 +50,7 @@ DB.motion = (() => {
       body.vy = mode.direction.y * DB.value('spin.speed');
       mode.normal = null;
       mode.surfaceId = null;
+      mode.bridge = null;
       mode.hasRolled = true;
       mode.noGravity = false;
     }
@@ -57,17 +58,15 @@ DB.motion = (() => {
   function roll(body, mode, options = {}) {
     if (!mode.sticky) return null;
     const surfaces = options.items || DB.world.shapes();
-    if (!body.contacts.length && mode.normal) {
-      // Project back to the radius-offset contour, including convex vertices.
-      const reach = DB.value('spin.speed') * (options.dt || 1 / 120) + 2;
-      const candidates = surfaces.filter(item => item.kind === 'surface' && !item.broken && item.material !== 'hazard' && !(item.material === 'permeable' && DB.value('spin.strength') >= (item.strength || 1))).map(item => G.contact(body, item, reach)).filter(hit => hit && hit.depth >= -reach && (hit.item.material !== 'oneway' || hit.normal.y < -0.65)).sort((a, b) => Math.abs(a.depth) - Math.abs(b.depth));
-      const support = candidates[0];
-      if (support) {
-        body.x += support.normal.x * support.depth;
-        body.y += support.normal.y * support.depth;
-        body.contacts = [support];
-        body.grounded = support.normal.y < -0.65;
-      }
+    const previousBridge = mode.bridge;
+    if (DB.surfacePaths.follow(body, mode, surfaces, DB.value('spin.speed'), options.dt || 1 / 120, true)) {
+      mode.hasRolled = true;
+      mode.noGravity = true;
+      return !previousBridge && mode.bridge ? {
+        from: mode.bridge.fromId,
+        to: mode.bridge.toId,
+        bridge: true
+      } : null;
     }
     if (!body.contacts.length) {
       mode.normal = null;

@@ -203,6 +203,71 @@
         "Reconcile with the surface attachment and slam lifecycles.",
         "Use the same geometry and movement code for live physics and trajectory previews."
       ]
+    },
+    {
+      "id": "rectangle-geometry-v004",
+      "originalPath": "js/geometry.js",
+      "symbols": [
+        "points",
+        "contact",
+        "ray"
+      ],
+      "purpose": "Rectangle and straight-edge polygon geometry.",
+      "reason": "Unified curved, ellipse and affine-transformed geometry.",
+      "retiredInVersion": "0.05",
+      "replacement": "Shared geometry, surface paths and explicit tether lifecycle",
+      "dependencies": [
+        "DB.world",
+        "DB.geometry",
+        "DB.input"
+      ],
+      "source": "'use strict';\n\nDB.geometry = (() => {\n  const length = (x, y) => Math.hypot(x, y);\n  const unit = (x, y) => {\n    const d = length(x, y);\n    return d > 1e-8 ? {\n      x: x / d,\n      y: y / d\n    } : {\n      x: 0,\n      y: -1\n    };\n  };\n  const dot = (a, b) => a.x * b.x + a.y * b.y;\n  const rotate = (p, angle) => ({\n    x: p.x * Math.cos(angle) - p.y * Math.sin(angle),\n    y: p.x * Math.sin(angle) + p.y * Math.cos(angle)\n  });\n  function points(item) {\n    const local = item.points || [{\n      x: -item.w / 2,\n      y: -item.h / 2\n    }, {\n      x: item.w / 2,\n      y: -item.h / 2\n    }, {\n      x: item.w / 2,\n      y: item.h / 2\n    }, {\n      x: -item.w / 2,\n      y: item.h / 2\n    }];\n    return local.map(p => {\n      const r = rotate(p, item.rot || 0);\n      return {\n        x: item.x + r.x,\n        y: item.y + r.y\n      };\n    });\n  }\n  function inside(p, poly) {\n    let result = false;\n    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {\n      const a = poly[i],\n        b = poly[j];\n      if (a.y > p.y !== b.y > p.y && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) result = !result;\n    }\n    return result;\n  }\n  function closest(p, a, b) {\n    const x = b.x - a.x,\n      y = b.y - a.y,\n      t = DB.clamp(((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1), 0, 1);\n    return {\n      x: a.x + x * t,\n      y: a.y + y * t\n    };\n  }\n  function contact(body, surface, skin = 0, vertices = null) {\n    const poly = vertices || points(surface),\n      isInside = inside(body, poly);\n    let best = Infinity,\n      hit;\n    for (let i = 0; i < poly.length; i++) {\n      const p = closest(body, poly[i], poly[(i + 1) % poly.length]);\n      const d = length(body.x - p.x, body.y - p.y);\n      if (d < best) {\n        best = d;\n        hit = {\n          point: p,\n          edge: i\n        };\n      }\n    }\n    if (!isInside && best > body.r + skin) return null;\n    let normal = unit(body.x - hit.point.x, body.y - hit.point.y);\n    if (isInside) normal = {\n      x: -normal.x,\n      y: -normal.y\n    };\n    if (best < 1e-6) {\n      const a = poly[hit.edge],\n        b = poly[(hit.edge + 1) % poly.length],\n        mid = {\n          x: (a.x + b.x) / 2,\n          y: (a.y + b.y) / 2\n        };\n      normal = unit(b.y - a.y, a.x - b.x);\n      if (inside({\n        x: mid.x + normal.x * 0.1,\n        y: mid.y + normal.y * 0.1\n      }, poly)) {\n        normal.x *= -1;\n        normal.y *= -1;\n      }\n    }\n    return {\n      ...hit,\n      normal,\n      depth: isInside ? body.r + best : body.r - best,\n      item: surface\n    };\n  }\n  function ray(origin, direction, surfaces, maxDistance, filter = () => true) {\n    let best = null;\n    for (const item of surfaces) {\n      if (!filter(item)) continue;\n      if (item.kind === 'anchor') {\n        const dx = item.x - origin.x,\n          dy = item.y - origin.y,\n          t = dx * direction.x + dy * direction.y;\n        if (t > 0 && t <= maxDistance && Math.abs(dx * direction.y - dy * direction.x) < 22 && (!best || t < best.distance)) best = {\n          x: item.x,\n          y: item.y,\n          distance: t,\n          item,\n          normal: {\n            x: -direction.x,\n            y: -direction.y\n          }\n        };\n        continue;\n      }\n      const poly = points(item);\n      for (let i = 0; i < poly.length; i++) {\n        const a = poly[i],\n          b = poly[(i + 1) % poly.length];\n        const ex = b.x - a.x,\n          ey = b.y - a.y;\n        const denom = direction.x * ey - direction.y * ex;\n        if (Math.abs(denom) < 1e-8) continue;\n        const ax = a.x - origin.x,\n          ay = a.y - origin.y;\n        const t = (ax * ey - ay * ex) / denom,\n          u = (ax * direction.y - ay * direction.x) / denom;\n        if (t < 0 || t > maxDistance || u < 0 || u > 1 || best && t >= best.distance) continue;\n        let normal = unit(ey, -ex);\n        if (dot(normal, direction) > 0) normal = {\n          x: -normal.x,\n          y: -normal.y\n        };\n        best = {\n          x: origin.x + direction.x * t,\n          y: origin.y + direction.y * t,\n          distance: t,\n          item,\n          normal\n        };\n      }\n    }\n    return best;\n  }\n  const bounds = item => {\n    const p = points(item);\n    return {\n      minX: Math.min(...p.map(v => v.x)),\n      maxX: Math.max(...p.map(v => v.x)),\n      minY: Math.min(...p.map(v => v.y)),\n      maxY: Math.max(...p.map(v => v.y))\n    };\n  };\n  function validPolygon(poly) {\n    let area = 0;\n    const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);\n    for (let i = 0; i < poly.length; i++) {\n      const a = poly[i],\n        b = poly[(i + 1) % poly.length];\n      area += a.x * b.y - b.x * a.y;\n      if (length(a.x - b.x, a.y - b.y) < 0.01) return false;\n      for (let j = i + 2; j < poly.length; j++) {\n        if (i === 0 && j === poly.length - 1) continue;\n        const c = poly[j],\n          d = poly[(j + 1) % poly.length];\n        if (cross(a, b, c) * cross(a, b, d) < -1e-8 && cross(c, d, a) * cross(c, d, b) < -1e-8) return false;\n      }\n    }\n    return Math.abs(area) > 16;\n  }\n  return {\n    length,\n    unit,\n    dot,\n    rotate,\n    points,\n    inside,\n    closest,\n    contact,\n    ray,\n    bounds,\n    validPolygon\n  };\n})();\n",
+      "restorationRequirements": [
+        "Preserve curved and transformed collision consistency.",
+        "Preserve persistent setting IDs and active input ownership."
+      ]
+    },
+    {
+      "id": "translation-only-movers-v004",
+      "originalPath": "js/world.js",
+      "symbols": [
+        "updateMoving"
+      ],
+      "purpose": "Apply translation deltas to moving surfaces.",
+      "reason": "Track rotation, scaling, shear and contact-local rider movement.",
+      "retiredInVersion": "0.05",
+      "replacement": "Shared geometry, surface paths and explicit tether lifecycle",
+      "dependencies": [
+        "DB.world",
+        "DB.geometry",
+        "DB.input"
+      ],
+      "source": "  function updateMoving(dt) {\n    for (const i of items) {\n      i.previousX = i.x;\n      i.previousY = i.y;\n      const def = definition.items.find(d => d.id === i.id);\n      if (def.motion) {\n        const f = (1 - Math.cos(time * Math.PI * 2 / def.motion.period + def.motion.phase)) / 2;\n        i.x = def.x + def.motion.dx * f;\n        i.y = def.y + def.motion.dy * f;\n      }\n      i.dx = i.x - i.previousX;\n      i.dy = i.y - i.previousY;\n    }\n  }\n",
+      "restorationRequirements": [
+        "Preserve curved and transformed collision consistency.",
+        "Preserve persistent setting IDs and active input ownership."
+      ]
+    },
+    {
+      "id": "tether-release-v004",
+      "originalPath": "js/mechanics.js",
+      "symbols": [
+        "tether"
+      ],
+      "purpose": "Pull to a point or constrain a rope without a dedicated tap owner.",
+      "reason": "Explicit cancel, clear surface ownership, arrival and blocked-pull release.",
+      "retiredInVersion": "0.05",
+      "replacement": "Shared geometry, surface paths and explicit tether lifecycle",
+      "dependencies": [
+        "DB.world",
+        "DB.geometry",
+        "DB.input"
+      ],
+      "source": "  add({\n    id: 'tether',\n    label: 'Tether',\n    help: 'Drag the > icon toward a surface or anchor. Re-enter the blob to switch Grapple / Rope. Tap off the blob to release.',\n    can(p, input) {\n      const hit = DB.geometry.ray(p, input.direction, DB.world.items, DB.value('tether.range'), i => !i.broken && (i.kind === 'anchor' || i.kind === 'surface' && i.material !== 'hazard'));\n      input.hit = hit;\n      return !!hit;\n    },\n    enter(p, input) {\n      const hit = input.hit;\n      return {\n        noGravity: input.tetherMode !== 'rope',\n        targetId: hit.item.id,\n        local: DB.geometry.rotate({\n          x: hit.x - hit.item.x,\n          y: hit.y - hit.item.y\n        }, -(hit.item.rot || 0)),\n        x: hit.x,\n        y: hit.y,\n        length: Math.max(50, Math.hypot(hit.x - p.x, hit.y - p.y)),\n        tetherMode: input.tetherMode\n      };\n    },\n    update(p, mode, input, dt) {\n      const target = DB.world.items.find(i => i.id === mode.targetId && !i.broken);\n      if (!target) {\n        DB.mechanicsController.end('target removed');\n        return;\n      }\n      const offset = DB.geometry.rotate(mode.local, target.rot || 0);\n      mode.x = target.x + offset.x;\n      mode.y = target.y + offset.y;\n      if (mode.tetherMode === 'grapple') {\n        const dir = DB.geometry.unit(mode.x - p.x, mode.y - p.y);\n        p.vx = dir.x * DB.value('tether.pull');\n        p.vy = dir.y * DB.value('tether.pull');\n        if (Math.hypot(mode.x - p.x, mode.y - p.y) < p.r + 12) DB.mechanicsController.end('arrived');\n      } else {\n        p.vx += input.x * 550 * dt;\n        mode.length = DB.clamp(mode.length + input.y * 180 * dt, 50, DB.value('tether.range'));\n      }\n    },\n    afterPhysics(p, mode) {\n      if (mode.tetherMode !== 'rope') return;\n      const dx = p.x - mode.x,\n        dy = p.y - mode.y,\n        d = Math.hypot(dx, dy);\n      if (d > mode.length) {\n        const nx = dx / d,\n          ny = dy / d,\n          tx = mode.x + nx * mode.length,\n          ty = mode.y + ny * mode.length;\n        const blocked = DB.world.shapes().some(s => s.material !== 'permeable' && DB.geometry.contact({\n          x: tx,\n          y: ty,\n          r: p.r\n        }, s)?.depth > 1);\n        if (blocked) {\n          DB.mechanicsController.end('rope blocked by geometry');\n          return;\n        }\n        p.x = tx;\n        p.y = ty;\n        const away = p.vx * nx + p.vy * ny;\n        if (away > 0) {\n          p.vx -= away * nx;\n          p.vy -= away * ny;\n        }\n      }\n    }\n  });\n",
+      "restorationRequirements": [
+        "Preserve curved and transformed collision consistency.",
+        "Preserve persistent setting IDs and active input ownership."
+      ]
     }
   ]
 }

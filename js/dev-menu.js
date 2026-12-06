@@ -154,7 +154,7 @@ DB.devMenu = (() => {
   function refresh() {
     for (const fn of refreshers) fn();
     document.querySelectorAll('[data-version]').forEach(e => e.textContent = 'v' + DB.meta.version);
-    document.getElementById('dev-footer').textContent = DB.mechanics.all().length + ' mechanics · ' + DB.world.tick + ' ticks · ' + DB.diagnostics.count + ' issues';
+    document.getElementById('dev-footer').textContent = DB.mechanics.all().length + ' mechanics · ' + DB.world.tick + ' ticks · ' + DB.diagnostics.count + ' issues · ' + (DB.preferences.available ? 'settings saved' : 'storage unavailable: export settings');
   }
   let pending = false;
   for (const event of ['settings:changed', 'actions:changed', 'mechanics:changed', 'world:loaded', 'editor:mode']) DB.events.on(event, () => {

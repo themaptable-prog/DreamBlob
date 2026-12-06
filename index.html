@@ -11,8 +11,10 @@ window.DB_BOOT_ERRORS=[];
 addEventListener('error',function(e){var message=e.message||('Could not load '+(e.target.src||e.target.href||'resource'));DB_BOOT_ERRORS.push(message);var p=document.getElementById('boot-error');if(p){p.hidden=false;p.textContent=message;}},true);
 </script>
 <script defer src="js/project.js"></script>
+<script defer src="js/preferences.js"></script>
 <script defer src="js/geometry.js"></script>
 <script defer src="js/motion.js"></script>
+<script defer src="js/surface-paths.js"></script>
 <script defer src="js/diagnostics.js"></script>
 <script defer src="js/catalog.js"></script>
 <script defer src="js/levels.js"></script>
@@ -30,7 +32,7 @@ addEventListener('error',function(e){var message=e.message||('Could not load '+(
 <canvas id="game" aria-label="Dream Blob game canvas" tabindex="0"></canvas>
 <div id="boot-error" hidden></div>
 <header id="hud"><div class="wordmark">DREAM <strong>BLOB</strong><span id="version"></span></div><div id="status"></div></header>
-<div id="corner-hint">swipe twice ↙ for dev</div>
+<div id="corner-hint">swipe twice ↙ or double-click for dev</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="playbar"><button id="pause" title="Pause">Ⅱ</button><button id="restart" title="Respawn">↺</button><span id="level-label"></span></div>
 <div id="editor-bar" hidden></div>

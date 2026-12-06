@@ -8,12 +8,15 @@ DB.input = (() => {
   let gesture = null,
     skill = 'launch',
     tetherMode = 'grapple',
-    lastSwipe = -Infinity;
+    lastSwipe = -Infinity,
+    lastCornerClick = -Infinity;
   function cancel() {
     if (gesture) DB.diagnostics.record('input:cancel', {
       zone: gesture.zone
     });
     gesture = null;
+    lastCornerClick = -Infinity;
+    lastSwipe = -Infinity;
     pointers.clear();
     commands.length = 0;
     keys.clear();
@@ -81,7 +84,7 @@ DB.input = (() => {
     if (gesture) return;
     const z = zones(),
       player = DB.world.player;
-    if ((!player.mode || DB.carry.held(player)) && Math.hypot(p.x - z.blob.x, p.y - z.blob.y) <= z.blob.r) p.zone = 'blob';else if (Math.hypot(p.x - z.tether.x, p.y - z.tether.y) < 23 && DB.enabled('tether') && player.mode?.id !== 'tether') p.zone = 'tether';else if (Math.hypot(p.x - z.magnetism.x, p.y - z.magnetism.y) < 23 && DB.enabled('magnetism')) p.zone = 'magnetism';else p.zone = 'off';
+    if (player.mode?.id === 'tether') p.zone = 'tether-control';else if ((!player.mode || DB.carry.held(player)) && Math.hypot(p.x - z.blob.x, p.y - z.blob.y) <= z.blob.r) p.zone = 'blob';else if (Math.hypot(p.x - z.tether.x, p.y - z.tether.y) < 23 && DB.enabled('tether') && player.mode?.id !== 'tether') p.zone = 'tether';else if (Math.hypot(p.x - z.magnetism.x, p.y - z.magnetism.y) < 23 && DB.enabled('magnetism')) p.zone = 'magnetism';else p.zone = 'off';
     p.inside = p.zone === 'blob';
     p.reentry = p.t;
     p.samples.push({
@@ -168,6 +171,18 @@ DB.input = (() => {
       const dx = p.x - p.sx,
         dy = p.y - p.sy,
         t = performance.now();
+      if (Math.hypot(dx, dy) < DB.value('input.drag') && t - p.t < 350) {
+        if (t - lastCornerClick < 400) {
+          gesture = null;
+          lastCornerClick = -Infinity;
+          DB.app.openDev();
+          return;
+        }
+        lastCornerClick = t;
+        gesture = null;
+        return;
+      }
+      lastCornerClick = -Infinity;
       if (Math.hypot(dx, dy) >= 40 && -dx + dy >= 40) {
         if (t - lastSwipe <= 650) {
           gesture = null;
@@ -201,6 +216,10 @@ DB.input = (() => {
     const elapsed = performance.now() - p.t,
       d = distance(p),
       dir = DB.motion.aim(p).direction;
+    if (p.zone === 'tether-control') {
+      if (d < DB.value('input.drag')) command('tap');
+      return;
+    }
     if (p.zone === 'blob') {
       if (DB.carry.held() && DB.enabled('grab') && d > DB.value('input.drag') && !p.inside) command('throw', {
         direction: dir
@@ -235,6 +254,13 @@ DB.input = (() => {
       });else if (!p.held && !p.rise && d < DB.value('input.drag')) command('tap');
     }
   }
+  canvas.addEventListener('dblclick', e => {
+    if (e.clientX > innerWidth - 64 && e.clientY < 64 && !DB.app.devOpen && !document.getElementById('modal').open) {
+      e.preventDefault();
+      cancel();
+      DB.app.openDev();
+    }
+  });
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
@@ -286,14 +312,14 @@ DB.input = (() => {
     let x = 0,
       y = 0,
       magnet = null;
-    if (p && p.zone === 'off' && !p.slamHandled) {
+    if (p && (p.zone === 'off' || p.zone === 'tether-control') && !p.slamHandled) {
       x = DB.clamp((p.x - p.sx) / DB.value('input.ref'), -1, 1);
       y = DB.clamp((p.y - p.sy) / DB.value('input.ref'), -1, 1);
-      if (!p.startedWhileSpin && !p.held && !p.rise && t - p.t >= DB.value('input.hold') && distance(p) < DB.value('input.drag')) {
+      if (p.zone === 'off' && !p.startedWhileSpin && !p.held && !p.rise && t - p.t >= DB.value('input.hold') && distance(p) < DB.value('input.drag')) {
         p.held = true;
         command('hover');
       }
-      if (!p.startedWhileSpin && !p.rise && !DB.world.player.grounded && p.y - p.sy < -55 && Math.abs(p.y - p.sy) > Math.abs(p.x - p.sx) * 1.25 && t - p.t > DB.value('input.flickTime')) {
+      if (p.zone === 'off' && !p.startedWhileSpin && !p.rise && !DB.world.player.grounded && p.y - p.sy < -55 && Math.abs(p.y - p.sy) > Math.abs(p.x - p.sx) * 1.25 && t - p.t > DB.value('input.flickTime')) {
         p.rise = true;
         command('rise');
       }

@@ -21,6 +21,7 @@ DB.surfaceControl = (() => {
   function release(player = DB.world.player, reason = 'action', push = false) {
     const normal = player.attachment?.normal || player.contacts[0]?.normal;
     player.attachment = null;
+    player.walkSurface = null;
     player.adhesion = false;
     player.reach = null;
     if (push) {
@@ -48,10 +49,8 @@ DB.surfaceControl = (() => {
       normal: {
         ...hit.normal
       },
-      local: G.rotate({
-        x: hit.point.x - hit.item.x,
-        y: hit.point.y - hit.item.y
-      }, -(hit.item.rot || 0)),
+      local: G.localPoint(hit.item, hit.point),
+      localNormal: G.localNormal(hit.item, hit.normal),
       pullRemaining: DB.value('surface.pullTime')
     };
     player.reach = {
@@ -76,11 +75,8 @@ DB.surfaceControl = (() => {
       return;
     }
     if (state.pullRemaining <= 0) return;
-    const offset = G.rotate(state.local, surface.rot || 0);
-    const point = {
-      x: surface.x + offset.x,
-      y: surface.y + offset.y
-    };
+    const point = G.worldPoint(surface, state.local);
+    state.normal = G.worldNormal(surface, state.localNormal || G.localNormal(surface, state.normal));
     const target = {
       x: point.x + state.normal.x * player.r,
       y: point.y + state.normal.y * player.r
@@ -104,10 +100,8 @@ DB.surfaceControl = (() => {
     state.normal = {
       ...hit.normal
     };
-    state.local = G.rotate({
-      x: hit.point.x - hit.item.x,
-      y: hit.point.y - hit.item.y
-    }, -(hit.item.rot || 0));
+    state.local = G.localPoint(hit.item, hit.point);
+    state.localNormal = G.localNormal(hit.item, hit.normal);
   }
   return {
     attached,
