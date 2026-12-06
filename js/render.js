@@ -232,13 +232,20 @@ DB.render = (() => {
       ctx.arc(0, 0, p.r * .7, 0, Math.PI * 1.5);
       ctx.stroke();
     } else {
-      circle(-5 + p.facing * 2, -3, 2.4, '#193f37');
-      circle(5 + p.facing * 2, -3, 2.4, '#193f37');
-      ctx.beginPath();
-      ctx.arc(p.facing * 2, 2, 4, .2, Math.PI - .2);
-      ctx.strokeStyle = '#193f37';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
+      const eye = x => {
+        const radius = p.r * 0.12;
+        const halfStraight = p.r * 0.15;
+        const y = -p.r * 0.2;
+        ctx.beginPath();
+        ctx.arc(x, y - halfStraight, radius, Math.PI, 0);
+        ctx.lineTo(x + radius, y + halfStraight);
+        ctx.arc(x, y + halfStraight, radius, 0, Math.PI);
+        ctx.closePath();
+        ctx.fillStyle = '#193f37';
+        ctx.fill();
+      };
+      eye(-p.r * 0.27 + p.facing * p.r * 0.1);
+      eye(p.r * 0.27 + p.facing * p.r * 0.1);
     }
     ctx.restore();
     if (p.mode && ['float', 'hover'].includes(p.mode.id)) {
@@ -274,16 +281,31 @@ DB.render = (() => {
           y: gesture.y
         }, '#ffffff44');
         if (gesture.zone === 'blob') {
-          const dir = DB.geometry.unit(gesture.sx - gesture.x, gesture.sy - gesture.y),
-            reach = Math.min(150, Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy));
-          ctx.save();
-          ctx.setLineDash([5, 5]);
-          line(center, {
-            x: center.x + dir.x * reach,
-            y: center.y + dir.y * reach
-          }, DB.input.skill === 'spin' ? '#b3a1ed' : T.mint, 2);
-          ctx.restore();
-          label(p.held ? 'THROW' : DB.input.skill.toUpperCase(), center.x + 15, center.y + 40, T.mint, 10);
+          const aim = DB.motion.aim(gesture);
+          const action = p.held ? 'throw' : DB.input.skill;
+          const prediction = DB.world.predictShot({
+            action,
+            ...aim
+          });
+          const color = action === 'spin' ? '#b3a1ed' : action === 'throw' ? T.blue : T.mint;
+          if (prediction) {
+            ctx.save();
+            ctx.beginPath();
+            prediction.points.forEach((point, index) => {
+              const screen = toScreen(point);
+              if (index === 0) ctx.moveTo(screen.x, screen.y);else ctx.lineTo(screen.x, screen.y);
+            });
+            ctx.setLineDash([3, 6]);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+            const end = toScreen(prediction.points.at(-1));
+            circle(end.x, end.y, prediction.radius * camera.scale, color + '12', color + '88');
+            ctx.restore();
+            if (prediction.impact) circle(end.x, end.y, 3, T.gold);
+          }
+          const power = prediction && action === 'launch' ? ' ' + Math.round(prediction.power * 100) + '%' : '';
+          label(action.toUpperCase() + power, center.x + 15, center.y + 40, color, 10);
         } else {
           const dir = G.unit(gesture.x - center.x, gesture.y - center.y),
             hit = G.ray(p, dir, DB.world.items, DB.value('tether.range'), i => !i.broken && (i.kind === 'anchor' || i.kind === 'surface' && i.material !== 'hazard'));

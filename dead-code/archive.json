@@ -2,19 +2,121 @@
   "section": "Dead code",
   "entrySchema": {
     "type": "object",
-    "required": ["id", "originalPath", "symbols", "purpose", "reason", "retiredInVersion", "replacement", "dependencies", "source", "restorationRequirements"],
+    "required": [
+      "id",
+      "originalPath",
+      "symbols",
+      "purpose",
+      "reason",
+      "retiredInVersion",
+      "replacement",
+      "dependencies",
+      "source",
+      "restorationRequirements"
+    ],
     "properties": {
-      "id": { "type": "string" },
-      "originalPath": { "type": "string" },
-      "symbols": { "type": "array", "items": { "type": "string" } },
-      "purpose": { "type": "string" },
-      "reason": { "type": "string" },
-      "retiredInVersion": { "type": "string" },
-      "replacement": { "type": ["string", "null"] },
-      "dependencies": { "type": "array", "items": { "type": "string" } },
-      "source": { "type": "string" },
-      "restorationRequirements": { "type": "array", "items": { "type": "string" } }
+      "id": {
+        "type": "string"
+      },
+      "originalPath": {
+        "type": "string"
+      },
+      "symbols": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "purpose": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "retiredInVersion": {
+        "type": "string"
+      },
+      "replacement": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dependencies": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "source": {
+        "type": "string"
+      },
+      "restorationRequirements": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     }
   },
-  "entries": []
+  "entries": [
+    {
+      "id": "spin-first-contact",
+      "originalPath": "js/mechanics.js",
+      "symbols": [
+        "spin.afterPhysics"
+      ],
+      "purpose": "Select a rolling tangent from the first collision contact.",
+      "reason": "Floor contacts could mask a wall that blocks travel.",
+      "retiredInVersion": "0.02",
+      "replacement": "DB.motion.roll",
+      "dependencies": [
+        "DB.world.player.contacts"
+      ],
+      "source": "    afterPhysics(p, mode) {\n      const hit = p.contacts[0];\n      if (!hit) return;\n      const tangent = {\n        x: -hit.normal.y,\n        y: hit.normal.x\n      };\n      const sign = mode.direction.x * tangent.x + mode.direction.y * tangent.y >= 0 ? 1 : -1;\n      mode.direction = {\n        x: tangent.x * sign,\n        y: tangent.y * sign\n      };\n    }\n  });\n",
+      "restorationRequirements": [
+        "Remove the replacement before restoring.",
+        "Adapt to current aiming, collision and state contracts."
+      ]
+    },
+    {
+      "id": "face-round-eyes-mouth",
+      "originalPath": "js/render.js",
+      "symbols": [
+        "blob.face"
+      ],
+      "purpose": "Draw small round eyes and a curved mouth.",
+      "reason": "Replaced by a mouthless face with upright capsule-shaped eyes.",
+      "retiredInVersion": "0.02",
+      "replacement": "blob.eye",
+      "dependencies": [
+        "CanvasRenderingContext2D"
+      ],
+      "source": "      circle(-5 + p.facing * 2, -3, 2.4, '#193f37');\n      circle(5 + p.facing * 2, -3, 2.4, '#193f37');\n      ctx.beginPath();\n      ctx.arc(p.facing * 2, 2, 4, .2, Math.PI - .2);\n      ctx.strokeStyle = '#193f37';\n      ctx.lineWidth = 1.4;\n      ctx.stroke();\n",
+      "restorationRequirements": [
+        "Remove the replacement before restoring.",
+        "Adapt to current aiming, collision and state contracts."
+      ]
+    },
+    {
+      "id": "straight-launch-preview",
+      "originalPath": "js/render.js",
+      "symbols": [
+        "overlays.blobAim"
+      ],
+      "purpose": "Show a capped straight aim line.",
+      "reason": "Did not include launch power, gravity or surface impact.",
+      "retiredInVersion": "0.02",
+      "replacement": "DB.world.predictShot",
+      "dependencies": [
+        "DB.input.gesture",
+        "DB.render.camera"
+      ],
+      "source": "          const dir = DB.geometry.unit(gesture.sx - gesture.x, gesture.sy - gesture.y),\n            reach = Math.min(150, Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy));\n          ctx.save();\n          ctx.setLineDash([5, 5]);\n          line(center, {\n            x: center.x + dir.x * reach,\n            y: center.y + dir.y * reach\n          }, DB.input.skill === 'spin' ? '#b3a1ed' : T.mint, 2);\n          ctx.restore();\n          label(p.held ? 'THROW' : DB.input.skill.toUpperCase(), center.x + 15, center.y + 40, T.mint, 10);\n",
+      "restorationRequirements": [
+        "Remove the replacement before restoring.",
+        "Adapt to current aiming, collision and state contracts."
+      ]
+    }
+  ]
 }

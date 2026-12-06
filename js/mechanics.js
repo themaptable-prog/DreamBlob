@@ -43,8 +43,7 @@ DB.mechanicsController = (() => {
     if (p.held) {
       const orb = DB.world.items.find(i => i.id === p.held);
       if (orb) {
-        orb.vx = data.x * DB.value('throw.speed');
-        orb.vy = data.y * DB.value('throw.speed');
+        Object.assign(orb, DB.motion.throwVelocity(data));
       }
       p.held = null;
       DB.app.toast('Throw');
@@ -211,11 +210,11 @@ DB.mechanicsController = (() => {
     id: 'launch',
     label: 'Launch',
     instant: true,
-    help: 'Drag from the blob and release. The blob launches opposite your pull. Re-enter the blob to cycle Launch / Spin.',
+    help: 'Drag from the blob and release. Gestures → Blob aiming selects Pull back or Drag outward. The dotted path includes power and gravity up to the first impact. Re-enter the blob to cycle Launch / Spin.',
     enter(p, input) {
-      const power = DB.clamp(input.distance / DB.value('launch.distance'), 0, 1);
-      p.vx = input.direction.x * DB.value('launch.speed') * power;
-      p.vy = input.direction.y * DB.value('launch.speed') * power;
+      const velocity = DB.motion.launchVelocity(input.distance, input.direction);
+      p.vx = velocity.vx;
+      p.vy = velocity.vy;
       p.detach = 0.2;
       p.contacts = [];
       p.grounded = false;
@@ -227,28 +226,14 @@ DB.mechanicsController = (() => {
     help: 'Re-enter the blob during an aimed drag to choose Spin. Release to burst. Break or cross material up to your strength; tap to stop.',
     enter(p, input) {
       p.detach = 0.1;
-      return {
-        remaining: DB.value('spin.duration'),
-        direction: input.direction,
-        noGravity: true
-      };
+      return DB.motion.spinState(input.direction);
     },
     update(p, mode) {
-      p.vx = mode.direction.x * DB.value('spin.speed');
-      p.vy = mode.direction.y * DB.value('spin.speed');
+      DB.motion.spinVelocity(p, mode);
     },
     afterPhysics(p, mode) {
-      const hit = p.contacts[0];
-      if (!hit) return;
-      const tangent = {
-        x: -hit.normal.y,
-        y: hit.normal.x
-      };
-      const sign = mode.direction.x * tangent.x + mode.direction.y * tangent.y >= 0 ? 1 : -1;
-      mode.direction = {
-        x: tangent.x * sign,
-        y: tangent.y * sign
-      };
+      const transfer = DB.motion.roll(p, mode);
+      if (transfer) DB.diagnostics.record('spin:surface-transfer', transfer);
     }
   });
   add({

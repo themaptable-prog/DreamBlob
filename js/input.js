@@ -61,7 +61,8 @@ DB.input = (() => {
       t: performance.now(),
       samples: [],
       held: false,
-      rise: false
+      rise: false,
+      aimMode: DB.value('input.aimMode')
     };
     pointers.set(p.id, p);
     if (p.x > innerWidth - 64 && p.y < 64 && !gesture) {
@@ -160,9 +161,13 @@ DB.input = (() => {
       x: p.x,
       y: p.y
     });
+    if (p.zone === 'blob' || p.zone === 'tether') {
+      const blob = zones().blob;
+      p.inside = Math.hypot(p.x - blob.x, p.y - blob.y) <= blob.r;
+    }
     const elapsed = performance.now() - p.t,
       d = distance(p),
-      dir = DB.geometry.unit(p.sx - p.x, p.sy - p.y);
+      dir = DB.motion.aim(p).direction;
     if (p.zone === 'blob') {
       if (DB.world.player.held && d > DB.value('input.drag') && !p.inside) command('jump', {
         direction: dir
@@ -272,7 +277,7 @@ DB.input = (() => {
   }
   function aimDirection() {
     const p = gesture;
-    if (p && distance(p) > 10) return DB.geometry.unit(p.sx - p.x, p.sy - p.y);
+    if (p && distance(p) > 10) return DB.motion.aim(p).direction;
     return {
       x: DB.world.player.facing || 1,
       y: -0.2

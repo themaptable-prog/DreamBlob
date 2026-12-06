@@ -92,29 +92,37 @@ DB.world = (() => {
   function collidable(item, body) {
     return !item.broken && item.kind === 'surface' && !(item.material === 'permeable' && body.mode?.id === 'spin' && DB.value('spin.strength') >= (item.strength || 1));
   }
-  function collide(body, collect) {
+  function collide(body, collect, context = {}) {
     const contacts = [];
+    const collisionItems = context.items || items;
+    const isPlayer = context.playerBody ?? body === player;
     for (let pass = 0; pass < 3; pass++) {
-      for (const item of items) {
+      for (const item of collisionItems) {
         if (!collidable(item, body)) continue;
-        const hit = G.contact(body, item, 0.7);
+        const cached = context.geometry?.get(item.id);
+        if (cached && (body.x + body.r + 1 < cached.minX || body.x - body.r - 1 > cached.maxX || body.y + body.r + 1 < cached.minY || body.y - body.r - 1 > cached.maxY)) continue;
+        const hit = G.contact(body, item, 0.7, cached?.points);
         if (!hit) continue;
         if (item.material === 'oneway' && (hit.normal.y > -0.65 || body.vy < -5 || body.py + body.r > hit.point.y + 5)) continue;
-        if (body === player && item.material === 'hazard') {
-          player.dead = true;
+        if (isPlayer && item.material === 'hazard') {
+          body.dead = true;
+          context.hits?.push(hit);
           continue;
         }
-        if (body === player && player.mode?.id === 'spin' && item.material === 'breakable' && DB.value('spin.strength') >= (item.strength || 1)) {
+        if (isPlayer && body.mode?.id === 'spin' && item.material === 'breakable' && DB.value('spin.strength') >= (item.strength || 1)) {
           item.broken = true;
-          DB.events.emit('surface:broken', {
-            x: item.x,
-            y: item.y
-          });
-          DB.diagnostics.record('surface:broken', {
-            id: item.id
-          });
+          if (!context.preview) {
+            DB.events.emit('surface:broken', {
+              x: item.x,
+              y: item.y
+            });
+            DB.diagnostics.record('surface:broken', {
+              id: item.id
+            });
+          }
           continue;
         }
+        context.hits?.push(hit);
         if (hit.depth > 0) {
           body.x += hit.normal.x * hit.depth;
           body.y += hit.normal.y * hit.depth;
@@ -147,7 +155,7 @@ DB.world = (() => {
       i.dy = i.y - i.previousY;
     }
   }
-  function integrate(body, dt, gravity = true) {
+  function integrate(body, dt, gravity = true, context = {}) {
     if (gravity) body.vy = Math.min(body.vy + DB.value('physics.gravity') * dt, DB.value('physics.terminal'));
     const n = Math.min(12, Math.max(1, Math.ceil(Math.hypot(body.vx, body.vy) * dt / (body.r * 0.5))));
     for (let s = 0; s < n; s++) {
@@ -155,7 +163,7 @@ DB.world = (() => {
       body.py = body.y;
       body.x += body.vx * dt / n;
       body.y += body.vy * dt / n;
-      collide(body, s === n - 1);
+      collide(body, s === n - 1, context);
     }
   }
   function step(dt) {
@@ -231,6 +239,119 @@ DB.world = (() => {
     if (p.dead || p.y > definition.height + 250 || Math.abs(p.x) > definition.width + 500) respawn();
     DB.diagnostics.guard();
   }
+  function predictShot(shot, duration = 2.5) {
+    if (!['launch', 'spin', 'throw'].includes(shot.action)) return null;
+    if (shot.action !== 'throw' && !DB.enabled(shot.action)) return null;
+    const thrown = shot.action === 'throw';
+    const orb = thrown && items.find(i => i.id === player.held);
+    if (thrown && !orb) return null;
+    const body = {
+      x: orb ? orb.x : player.x,
+      y: orb ? orb.y : player.y,
+      r: orb ? orb.w / 2 : player.r,
+      vx: 0,
+      vy: 0,
+      contacts: [],
+      grounded: false,
+      mode: null
+    };
+    let power = 1;
+    if (shot.action === 'spin') body.mode = DB.motion.spinState(shot.direction);else if (thrown) Object.assign(body, DB.motion.throwVelocity(shot.direction));else {
+      const velocity = DB.motion.launchVelocity(shot.distance, shot.direction);
+      body.vx = velocity.vx;
+      body.vy = velocity.vy;
+      power = velocity.power;
+    }
+    const predictedItems = items.map(i => ({
+      ...i
+    }));
+    const geometry = new Map();
+    const moving = [];
+    function cache(item) {
+      if (item.kind !== 'surface') return;
+      const points = G.points(item);
+      geometry.set(item.id, {
+        points,
+        minX: Math.min(...points.map(v => v.x)),
+        maxX: Math.max(...points.map(v => v.x)),
+        minY: Math.min(...points.map(v => v.y)),
+        maxY: Math.max(...points.map(v => v.y))
+      });
+    }
+    for (const item of predictedItems) {
+      cache(item);
+      const authored = definition.items.find(d => d.id === item.id);
+      if (authored?.motion) moving.push({
+        item,
+        authored
+      });
+    }
+    const context = {
+      items: predictedItems,
+      preview: true,
+      playerBody: !thrown,
+      geometry,
+      hits: []
+    };
+    const points = [{
+      x: body.x,
+      y: body.y,
+      time: 0
+    }];
+    const dt = 1 / 120;
+    let impact = null;
+    for (let frame = 0; frame < Math.ceil(duration / dt); frame++) {
+      for (const {
+        item,
+        authored
+      } of moving) {
+        const f = (1 - Math.cos((time + (frame + 1) * dt) * Math.PI * 2 / authored.motion.period + authored.motion.phase)) / 2;
+        item.x = authored.x + authored.motion.dx * f;
+        item.y = authored.y + authored.motion.dy * f;
+        cache(item);
+      }
+      if (body.mode) {
+        body.mode.remaining -= dt;
+        if (body.mode.remaining <= 0) body.mode = null;
+      }
+      if (body.mode) DB.motion.spinVelocity(body, body.mode);else if (!thrown) body.vx *= Math.pow(0.65, dt);
+      context.hits.length = 0;
+      integrate(body, dt, !body.mode?.noGravity, context);
+      if (thrown) body.vx *= Math.pow(0.3, dt);
+      if (body.mode) DB.motion.roll(body, body.mode);
+      // Ballistic previews end at first contact; rolling previews follow transfers.
+      if (body.dead || context.hits.length && !body.mode) {
+        impact = {
+          x: body.x,
+          y: body.y,
+          surfaceId: context.hits[0]?.item.id
+        };
+        points.push({
+          x: body.x,
+          y: body.y,
+          time: (frame + 1) * dt
+        });
+        break;
+      }
+      if (frame % 4 === 3) points.push({
+        x: body.x,
+        y: body.y,
+        time: (frame + 1) * dt
+      });
+      if (body.y > definition.height + 250) break;
+    }
+    if (points.at(-1).x !== body.x || points.at(-1).y !== body.y) points.push({
+      x: body.x,
+      y: body.y
+    });
+    return {
+      points,
+      impact,
+      power,
+      radius: body.r,
+      action: shot.action
+    };
+  }
   const snapshot = () => ({
     tick,
     time,
@@ -295,6 +416,7 @@ DB.world = (() => {
     shapes,
     snapshot,
     restore,
+    predictShot,
     authored: () => DB.clone(definition),
     syncEdit() {
       items = definition.items.map(instantiate);

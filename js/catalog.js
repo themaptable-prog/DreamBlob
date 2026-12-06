@@ -53,6 +53,20 @@
   n('magnetism.force', 'Magnetism', 'Field strength', 1000, 100, 3500, 50);
   n('magnetism.range', 'Magnetism', 'Field radius', 360, 60, 700, 10);
   n('throw.speed', 'Grab & throw', 'Throw speed', 780, 100, 1600, 20);
+  DB.setting({
+    id: 'input.aimMode',
+    group: 'Gestures',
+    label: 'Blob aiming',
+    type: 'select',
+    default: 'pull',
+    options: [{
+      value: 'pull',
+      label: 'Pull back'
+    }, {
+      value: 'outward',
+      label: 'Drag outward'
+    }]
+  });
   n('input.drag', 'Gestures', 'Drag threshold (px)', 12, 4, 40, 1);
   n('input.flick', 'Gestures', 'Flick distance (px)', 45, 20, 120, 1);
   n('input.flickTime', 'Gestures', 'Flick window (ms)', 180, 70, 350, 5);

@@ -57,8 +57,8 @@ DB.geometry = (() => {
       y: a.y + y * t
     };
   }
-  function contact(body, surface, skin = 0) {
-    const poly = points(surface),
+  function contact(body, surface, skin = 0, vertices = null) {
+    const poly = vertices || points(surface),
       isInside = inside(body, poly);
     let best = Infinity,
       hit;
