@@ -159,6 +159,50 @@
         "Preserve the grab enable/disable lifecycle.",
         "Preserve shared throw positioning and preview calculations."
       ]
+    },
+    {
+      "id": "spin-contact-only-v003",
+      "originalPath": "js/motion.js",
+      "symbols": [
+        "spinState",
+        "spinVelocity",
+        "roll"
+      ],
+      "purpose": "Maintain spin velocity and transfer on current collision contacts.",
+      "reason": "Lost attachment at outward corners and had no press-to-release gravity path.",
+      "retiredInVersion": "0.04",
+      "replacement": "DB.motion sticky contour following and setSticky",
+      "dependencies": [
+        "DB.world.player",
+        "DB.geometry",
+        "DB.input"
+      ],
+      "source": "'use strict';\n\nDB.motion = (() => {\n  const G = DB.geometry;\n  function aim(gesture) {\n    const outward = (gesture.aimMode || DB.value('input.aimMode')) === 'outward';\n    const dx = (gesture.x - gesture.sx) * (outward ? 1 : -1);\n    const dy = (gesture.y - gesture.sy) * (outward ? 1 : -1);\n    return {\n      direction: G.unit(dx, dy),\n      distance: Math.hypot(dx, dy) / DB.render.camera.scale\n    };\n  }\n  function launchVelocity(distance, direction) {\n    const power = DB.clamp(distance / DB.value('launch.distance'), 0, 1);\n    const speed = power * DB.value('launch.speed');\n    return {\n      vx: direction.x * speed,\n      vy: direction.y * speed,\n      power\n    };\n  }\n  function spinState(direction) {\n    return {\n      id: 'spin',\n      remaining: DB.value('spin.duration'),\n      direction: {\n        ...direction\n      },\n      normal: null,\n      surfaceId: null,\n      rollSign: 0,\n      noGravity: true\n    };\n  }\n  function spinVelocity(body, mode) {\n    const speed = DB.value('spin.speed');\n    // A small inward velocity keeps contact probes stable on floors and walls.\n    body.vx = mode.direction.x * speed - (mode.normal?.x || 0) * 6;\n    body.vy = mode.direction.y * speed - (mode.normal?.y || 0) * 6;\n  }\n  function roll(body, mode) {\n    if (!body.contacts.length) {\n      mode.normal = null;\n      mode.surfaceId = null;\n      return null;\n    }\n    const direction = mode.direction;\n    // The face blocking travel wins over the face already being ridden.\n    const blocking = body.contacts.map(contact => ({\n      contact,\n      opposition: -G.dot(direction, contact.normal)\n    })).sort((a, b) => b.opposition - a.opposition);\n    const hit = blocking[0].opposition > 0.15 ? blocking[0].contact : body.contacts.find(c => mode.normal && G.dot(c.normal, mode.normal) > 0.85) || body.contacts.find(c => c.normal.y < -0.65) || body.contacts[0];\n    const normal = hit.normal;\n    const tangent = {\n      x: -normal.y,\n      y: normal.x\n    };\n    const along = G.dot(direction, tangent);\n    let sign;\n    if (Math.abs(along) > 0.15) sign = Math.sign(along);else if (mode.rollSign) sign = mode.rollSign;else sign = tangent.y === 0 ? 1 : tangent.y < 0 ? 1 : -1;\n    const changed = !mode.normal || G.dot(mode.normal, normal) < 0.85;\n    const previousId = mode.surfaceId;\n    mode.direction = {\n      x: tangent.x * sign,\n      y: tangent.y * sign\n    };\n    mode.rollSign = sign;\n    mode.normal = {\n      ...normal\n    };\n    mode.surfaceId = hit.item.id;\n    spinVelocity(body, mode);\n    return changed ? {\n      from: previousId,\n      to: hit.item.id,\n      normal: {\n        ...normal\n      },\n      direction: {\n        ...mode.direction\n      }\n    } : null;\n  }\n  function throwVelocity(direction) {\n    return {\n      vx: direction.x * DB.value('throw.speed'),\n      vy: direction.y * DB.value('throw.speed')\n    };\n  }\n  return {\n    aim,\n    launchVelocity,\n    throwVelocity,\n    spinState,\n    spinVelocity,\n    roll\n  };\n})();\n",
+      "restorationRequirements": [
+        "Reconcile with the surface attachment and slam lifecycles.",
+        "Use the same geometry and movement code for live physics and trajectory previews."
+      ]
+    },
+    {
+      "id": "tap-stop-detach-v003",
+      "originalPath": "js/mechanics.js",
+      "symbols": [
+        "update.tap"
+      ],
+      "purpose": "Stop active abilities or briefly detach on a tap.",
+      "reason": "Replaced by explicit surface engage/disengage and spin hold ownership.",
+      "retiredInVersion": "0.04",
+      "replacement": "DB.surfaceControl and mode-aware input dispatch",
+      "dependencies": [
+        "DB.world.player",
+        "DB.geometry",
+        "DB.input"
+      ],
+      "source": "      } else if (command.action === 'tap') {\n        if (p.held) DB.carry.drop();else if (p.mode) end('tap');else if (p.contacts.some(c => c.normal.y > -0.5)) {\n          p.detach = 0.35;\n          p.contacts = [];\n          p.adhesion = false;\n        }\n      }\n    }\n    p.adhesion = false;\n",
+      "restorationRequirements": [
+        "Reconcile with the surface attachment and slam lifecycles.",
+        "Use the same geometry and movement code for live physics and trajectory previews."
+      ]
     }
   ]
 }

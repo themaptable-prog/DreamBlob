@@ -3,7 +3,7 @@
 window.DB = (() => {
   const meta = Object.freeze({
     name: 'Dream Blob',
-    version: '0.03',
+    version: '0.04',
     format: 1,
     edition: 'standalone'
   });

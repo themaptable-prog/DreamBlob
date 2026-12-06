@@ -26,7 +26,11 @@ DB.world = (() => {
       floatUsed: false,
       held: null,
       detach: 0,
-      facing: 1
+      facing: 1,
+      attachment: null,
+      manualDetach: false,
+      reach: null,
+      splash: null
     };
   }
   const instantiate = item => ({
@@ -180,12 +184,15 @@ DB.world = (() => {
         p.y += ride.item.dy;
       }
     }
+    DB.surfaceControl.before(p, dt);
     p.coyote = p.grounded ? DB.settings.get('jump.coyote')?.value || 0 : Math.max(0, p.coyote - dt);
     const input = DB.input.frame();
     DB.mechanicsController.update(input, dt);
     integrate(p, dt, !p.mode?.noGravity && !p.adhesion);
     DB.mechanicsController.afterPhysics(input, dt);
+    DB.surfaceControl.after(p);
     if (p.grounded) {
+      p.manualDetach = false;
       p.jumps = 0;
       p.floatUsed = false;
     }
@@ -258,7 +265,11 @@ DB.world = (() => {
       mode: null
     };
     let power = 1;
-    if (shot.action === 'spin') body.mode = DB.motion.spinState(shot.direction);else if (thrown) Object.assign(body, DB.motion.throwVelocity(shot.direction));else {
+    if (shot.action === 'spin') {
+      body.mode = DB.motion.spinState(shot.direction);
+      body.vx = shot.direction.x * DB.value('spin.speed');
+      body.vy = shot.direction.y * DB.value('spin.speed');
+    } else if (thrown) Object.assign(body, DB.motion.throwVelocity(shot.direction));else {
       const velocity = DB.motion.launchVelocity(shot.distance, shot.direction);
       body.vx = velocity.vx;
       body.vy = velocity.vy;
@@ -320,7 +331,10 @@ DB.world = (() => {
       context.hits.length = 0;
       integrate(body, dt, !body.mode?.noGravity, context);
       if (thrown) body.vx *= Math.pow(0.3, dt);
-      if (body.mode) DB.motion.roll(body, body.mode);
+      if (body.mode) DB.motion.roll(body, body.mode, {
+        items: predictedItems,
+        dt
+      });
       // Ballistic previews end at first contact; rolling previews follow transfers.
       if (body.dead || context.hits.length && !body.mode) {
         impact = {

@@ -13,6 +13,7 @@ DB.render = (() => {
   let width = innerWidth,
     height = innerHeight,
     fx = [],
+    waves = [],
     last = performance.now();
   function resize() {
     width = innerWidth;
@@ -214,13 +215,39 @@ DB.render = (() => {
     ctx.save();
     ctx.translate(p.x, p.y);
     const spin = p.mode?.id === 'spin';
-    ctx.shadowColor = spin ? '#b3a1ed' : T.mint;
-    ctx.shadowBlur = spin ? 22 : 12;
+    const slamming = p.mode?.id === 'slam';
+    const splashProgress = p.splash ? (DB.world.time - p.splash.started) / p.splash.duration : 1;
+    const splash = splashProgress >= 0 && splashProgress < 1 ? Math.pow(1 - splashProgress, 2) : 0;
+    const red = slamming || splash > 0.05;
+    ctx.shadowColor = red ? '#ff6276' : spin ? '#b3a1ed' : T.mint;
+    ctx.shadowBlur = red || spin ? 22 : 12;
     const gradient = ctx.createRadialGradient(-p.r * .3, -p.r * .4, 2, 0, 0, p.r);
-    gradient.addColorStop(0, '#bcffe7');
-    gradient.addColorStop(1, spin ? '#b3a1ed' : '#5db99f');
-    const sx = 1 + Math.min(Math.abs(p.vx) / 3000, .12),
-      sy = 1 - Math.min(Math.abs(p.vx) / 5000, .08);
+    gradient.addColorStop(0, red ? '#ffb8ac' : '#bcffe7');
+    gradient.addColorStop(1, red ? '#e94361' : spin ? '#b3a1ed' : '#5db99f');
+    let sx = 1 + Math.min(Math.abs(p.vx) / 3000, .12);
+    let sy = 1 - Math.min(Math.abs(p.vx) / 5000, .08);
+    if (slamming) {
+      sx = 0.7;
+      sy = 1.55;
+      ctx.translate(0, p.r * (1 - sy));
+    }
+    if (splash) {
+      sx = 1 + splash * 0.9;
+      sy = 1 - splash * 0.52;
+      ctx.translate(0, p.r * (1 - sy));
+    }
+    if (p.reach) {
+      const progress = (DB.world.time - p.reach.started) / p.reach.duration;
+      if (progress >= 0 && progress < 1) {
+        const reach = Math.sin(progress * Math.PI);
+        const normal = p.reach.normal,
+          angle = Math.atan2(-normal.y, -normal.x);
+        ctx.translate(-normal.x * p.r * 0.15 * reach, -normal.y * p.r * 0.15 * reach);
+        ctx.rotate(angle);
+        ctx.scale(1 + reach * 0.35, 1 - reach * 0.18);
+        ctx.rotate(-angle);
+      }
+    }
     ctx.scale(sx, sy);
     circle(0, 0, p.r, gradient);
     ctx.shadowBlur = 0;
@@ -241,7 +268,7 @@ DB.render = (() => {
         ctx.lineTo(x + radius, y + halfStraight);
         ctx.arc(x, y + halfStraight, radius, 0, Math.PI);
         ctx.closePath();
-        ctx.fillStyle = '#193f37';
+        ctx.fillStyle = red ? '#54222e' : '#193f37';
         ctx.fill();
       };
       eye(-p.r * 0.27 + p.facing * p.r * 0.1);
@@ -298,7 +325,7 @@ DB.render = (() => {
         label(text, z[id].x, z[id].y + 1, color, id === 'tether' ? 27 : 16);
       }
       ctx.restore();
-      if (gesture && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
+      if (gesture && !gesture.slamHandled && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
         const center = toScreen(p);
         line(center, {
           x: gesture.x,
@@ -439,6 +466,23 @@ DB.render = (() => {
         ctx.stroke();
       }
     }
+    waves = waves.filter(wave => wave.age < wave.duration);
+    for (const wave of waves) {
+      wave.age += dt;
+      const progress = DB.clamp(wave.age / wave.duration, 0, 1);
+      ctx.save();
+      ctx.translate(wave.x, wave.y);
+      ctx.rotate(Math.atan2(wave.normal.x, -wave.normal.y));
+      ctx.globalAlpha = (1 - progress) * 0.7;
+      ctx.strokeStyle = '#ff7185';
+      ctx.fillStyle = '#ff718522';
+      ctx.lineWidth = 2 / camera.scale;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, Math.max(1, wave.radius * progress), 4 + 14 * Math.sin(progress * Math.PI), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     blob();
     fx = fx.filter(f => f.life > 0);
     for (const f of fx) {
@@ -447,14 +491,14 @@ DB.render = (() => {
       f.y += f.vy * dt;
       f.vy += 700 * dt;
       ctx.globalAlpha = DB.clamp(f.life, 0, 1);
-      circle(f.x, f.y, 2, T.gold);
+      circle(f.x, f.y, 2, f.color || T.gold);
     }
     ctx.globalAlpha = 1;
     if (DB.editor.active) editOverlay();
     ctx.restore();
     overlays();
     const p = DB.world.player;
-    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : p.mode?.id.toUpperCase() || (p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
+    document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : (p.mode?.id === 'spin' ? 'SPIN · ' + (p.mode.sticky ? 'STICKY' : 'FREE') : p.mode?.id.toUpperCase()) || (p.attachment ? 'ENGAGED' : p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
     if (DB.app.paused && !DB.app.devOpen && !DB.editor.active && !document.getElementById('modal').open) {
       ctx.textAlign = 'center';
       label('PAUSED', width / 2, height / 2, T.mint, 18);
@@ -464,12 +508,15 @@ DB.render = (() => {
   }
   DB.events.on('world:loaded', () => {
     fx = [];
+    waves = [];
     if (DB.world.player) {
       camera.x = DB.world.player.x;
       camera.y = DB.world.player.y;
     }
   });
   DB.events.on('player:respawn', () => {
+    fx = [];
+    waves = [];
     camera.x = DB.world.player.x;
     camera.y = DB.world.player.y;
   });
@@ -480,6 +527,21 @@ DB.render = (() => {
       vx: (Math.random() - .5) * 350,
       vy: (Math.random() - .7) * 350,
       life: .6 + Math.random() * .5
+    });
+  });
+  DB.events.on('slam:impact', impact => {
+    waves.push({
+      ...impact,
+      age: 0,
+      duration: 0.45
+    });
+    for (let i = 0; i < 24; i++) fx.push({
+      x: impact.x,
+      y: impact.y - 2,
+      vx: (Math.random() - 0.5) * 440,
+      vy: -50 - Math.random() * 220,
+      life: 0.3 + Math.random() * 0.35,
+      color: '#ff7185'
     });
   });
   return {

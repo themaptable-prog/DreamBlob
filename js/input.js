@@ -62,6 +62,8 @@ DB.input = (() => {
       samples: [],
       held: false,
       rise: false,
+      startedWhileSpin: DB.world.player.mode?.id === 'spin',
+      slamHandled: false,
       aimMode: DB.value('input.aimMode')
     };
     pointers.set(p.id, p);
@@ -96,6 +98,29 @@ DB.input = (() => {
       tetherMode
     });
   }
+  function downwardSwipe(p) {
+    if (!DB.settings.get('slam.swipeDistance')) return false;
+    const now = performance.now();
+    const recent = p.samples.find(sample => now - sample.t <= DB.value('input.flickTime'));
+    const start = now - p.t <= DB.value('slam.swipeTime') ? {
+      x: p.sx,
+      y: p.sy
+    } : recent;
+    if (!start) return false;
+    const dx = p.x - start.x,
+      dy = p.y - start.y;
+    const ratio = p.zone === 'corner' ? 2.4 : 1.25;
+    return dy >= DB.value('slam.swipeDistance') && dy > Math.abs(dx) * ratio;
+  }
+  function trySlam(p) {
+    if (p.slamHandled || !DB.enabled('slam') || DB.editor.active || DB.app.paused || !downwardSwipe(p) || !DB.surfaceControl.airborne()) return false;
+    p.slamHandled = true;
+    p.held = true;
+    p.rise = true;
+    lastSwipe = -Infinity;
+    command('slam');
+    return true;
+  }
   function move(e) {
     const p = pointers.get(e.pointerId);
     if (!p) return;
@@ -108,7 +133,8 @@ DB.input = (() => {
       t
     });
     while (p.samples.length > 2 && t - p.samples[1].t > DB.value('input.flickTime')) p.samples.shift();
-    if (p.zone === 'corner') return;
+    if (p === gesture && trySlam(p)) return;
+    if (p.slamHandled || p.zone === 'corner') return;
     if (DB.editor.active) {
       DB.editor.move(e, pointers);
       return;
@@ -133,6 +159,11 @@ DB.input = (() => {
     pointers.delete(e.pointerId);
     p.x = e.clientX;
     p.y = e.clientY;
+    if (p === gesture) trySlam(p);
+    if (p.slamHandled) {
+      if (gesture === p) gesture = null;
+      return;
+    }
     if (p.zone === 'corner') {
       const dx = p.x - p.sx,
         dy = p.y - p.sy,
@@ -179,8 +210,10 @@ DB.input = (() => {
       });else if (!p.held && elapsed >= DB.value('input.hold') && d <= DB.carry.holdSlop()) {
         if (DB.enabled('grab') && !DB.carry.held()) command('grab');
       } else if (!p.held && elapsed < DB.value('input.hold') && d < DB.value('input.drag')) {
-        skill = skill === 'launch' ? 'spin' : 'launch';
-        DB.app.toast(skill);
+        if (DB.surfaceControl.attached() || DB.world.player.grounded || DB.surfaceControl.nearest()) command('tap');else {
+          skill = skill === 'launch' ? 'spin' : 'launch';
+          DB.app.toast(skill);
+        }
       }
     } else if (p.zone === 'tether' && d > DB.value('input.drag') && !p.inside) {
       const playerScreen = DB.render.toScreen(DB.world.player);
@@ -193,6 +226,10 @@ DB.input = (() => {
         last = p.samples.at(-1) || p;
       const recent = Math.hypot(last.x - first.x, last.y - first.y),
         quick = performance.now() - first.t <= DB.value('input.flickTime') + 30;
+      if (downwardSwipe(p)) {
+        DB.app.toast(DB.enabled('slam') ? 'Detach from the surface before slamming' : 'Slam disabled');
+        return;
+      }
       if (!p.held && !p.rise && (elapsed <= DB.value('input.flickTime') && d >= DB.value('input.flick') || quick && recent >= DB.value('input.flick'))) command('jump', {
         direction: DB.geometry.unit(p.x - p.sx, p.y - p.sy)
       });else if (!p.held && !p.rise && d < DB.value('input.drag')) command('tap');
@@ -249,23 +286,23 @@ DB.input = (() => {
     let x = 0,
       y = 0,
       magnet = null;
-    if (p && p.zone === 'off') {
+    if (p && p.zone === 'off' && !p.slamHandled) {
       x = DB.clamp((p.x - p.sx) / DB.value('input.ref'), -1, 1);
       y = DB.clamp((p.y - p.sy) / DB.value('input.ref'), -1, 1);
-      if (!p.held && !p.rise && t - p.t >= DB.value('input.hold') && distance(p) < DB.value('input.drag')) {
+      if (!p.startedWhileSpin && !p.held && !p.rise && t - p.t >= DB.value('input.hold') && distance(p) < DB.value('input.drag')) {
         p.held = true;
         command('hover');
       }
-      if (!p.rise && !DB.world.player.grounded && p.y - p.sy < -55 && Math.abs(p.y - p.sy) > Math.abs(p.x - p.sx) * 1.25 && t - p.t > DB.value('input.flickTime')) {
+      if (!p.startedWhileSpin && !p.rise && !DB.world.player.grounded && p.y - p.sy < -55 && Math.abs(p.y - p.sy) > Math.abs(p.x - p.sx) * 1.25 && t - p.t > DB.value('input.flickTime')) {
         p.rise = true;
         command('rise');
       }
     }
-    if (p?.zone === 'blob' && !p.held && distance(p) <= DB.carry.holdSlop() && t - p.t >= DB.value('input.hold')) {
+    if (p?.zone === 'blob' && !p.slamHandled && !p.held && distance(p) <= DB.carry.holdSlop() && t - p.t >= DB.value('input.hold')) {
       p.held = true;
       if (DB.enabled('grab') && !DB.carry.held()) command('grab');
     }
-    if (p?.zone === 'magnetism') magnet = {
+    if (p?.zone === 'magnetism' && !p.slamHandled) magnet = {
       x: DB.clamp((p.x - p.sx) / 150, -1, 1),
       y: DB.clamp((p.y - p.sy) / 150, -1, 1)
     };
@@ -276,6 +313,7 @@ DB.input = (() => {
       y: DB.clamp(y, -1, 1),
       down: !!p || keys.size > 0,
       magnet,
+      spinFree: !!p && p.startedWhileSpin && p.zone !== 'corner' && !p.slamHandled,
       commands: commands.splice(0)
     };
   }

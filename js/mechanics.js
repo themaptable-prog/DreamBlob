@@ -54,6 +54,8 @@ DB.mechanicsController = (() => {
       return;
     }
     end('jump');
+    DB.surfaceControl.release(p, 'jump');
+    p.manualDetach = false;
     p.adhesion = false;
     const wall = p.contacts.find(c => Math.abs(c.normal.x) > 0.7),
       ceiling = p.contacts.find(c => c.normal.y > 0.65);
@@ -83,17 +85,22 @@ DB.mechanicsController = (() => {
     const p = DB.world.player;
     if (p.held && !DB.enabled('grab')) DB.carry.drop('disabled');
     for (const command of input.commands) {
-      if (command.action === 'throw') DB.carry.throwHeld(command.direction);else if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
+      if (command.action === 'throw') DB.carry.throwHeld(command.direction);else if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'slam') start('slam', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
         if (!p.floatUsed) start('float');else start('hover');
       } else if (command.action === 'tap') {
-        if (p.held) DB.carry.drop();else if (p.mode) end('tap');else if (p.contacts.some(c => c.normal.y > -0.5)) {
-          p.detach = 0.35;
-          p.contacts = [];
-          p.adhesion = false;
+        if (p.mode?.id === 'spin') continue;
+        if (p.held) DB.carry.drop();else if (DB.surfaceControl.attached(p) || p.grounded) {
+          DB.surfaceControl.release(p, 'tap', true);
+          DB.app.toast('Detached · tap again to engage');
+        } else {
+          const hit = DB.surfaceControl.nearest(p);
+          if (hit) start('attach', {
+            hit
+          });else if (p.mode) end('tap');else DB.app.toast('No surface within reach');
         }
       }
     }
-    p.adhesion = false;
+    p.adhesion = !!p.attachment && !p.manualDetach;
     const m = p.mode && DB.mechanics.get(p.mode.id);
     if (p.mode && (!m || !DB.enabled(p.mode.id))) end('removed or disabled');
     if (p.mode) {
@@ -104,11 +111,11 @@ DB.mechanicsController = (() => {
       }
       if (p.mode) m.update?.(p, p.mode, input, dt);
     }
-    if (!p.mode) {
+    if (!p.mode && !(p.attachment?.pullRemaining > 0)) {
       const contact = p.contacts.find(c => c.normal.y < -0.65) || p.contacts[0];
       const wall = contact && Math.abs(contact.normal.x) > 0.65,
         ceiling = contact && contact.normal.y > 0.65;
-      const canCrawl = p.detach <= 0 && (wall && DB.value('move.wall') || ceiling && DB.value('move.ceiling'));
+      const canCrawl = !p.manualDetach && p.detach <= 0 && (wall && DB.value('move.wall') || ceiling && DB.value('move.ceiling') || !!p.attachment);
       if (contact && p.detach <= 0 && (p.grounded || canCrawl)) {
         const normal = contact.normal,
           tangent = {
@@ -215,6 +222,8 @@ DB.mechanicsController = (() => {
     instant: true,
     help: 'Drag from the blob and release. Gestures → Blob aiming selects Pull back or Drag outward. The dotted path includes power and gravity up to the first impact. Re-enter the blob to cycle Launch / Spin.',
     enter(p, input) {
+      DB.surfaceControl.release(p, 'launch');
+      p.manualDetach = false;
       const velocity = DB.motion.launchVelocity(input.distance, input.direction);
       p.vx = velocity.vx;
       p.vy = velocity.vy;
@@ -226,17 +235,176 @@ DB.mechanicsController = (() => {
   add({
     id: 'spin',
     label: 'Spin',
-    help: 'Re-enter the blob during an aimed drag to choose Spin. Release to burst. Break or cross material up to your strength; tap to stop.',
+    help: 'Spin sticks around corners and onto the next surface. While spinning, press and hold to turn sticking off and launch from an edge. Release to make the next contact sticky again.',
+    controls: [{
+      id: 'spin.sticky',
+      group: 'Spin',
+      label: 'Sticky by default',
+      type: 'boolean',
+      default: true
+    }],
     enter(p, input) {
+      DB.surfaceControl.release(p, 'spin');
+      p.manualDetach = false;
       p.detach = 0.1;
+      p.vx = input.direction.x * DB.value('spin.speed');
+      p.vy = input.direction.y * DB.value('spin.speed');
       return DB.motion.spinState(input.direction);
     },
-    update(p, mode) {
+    update(p, mode, input) {
+      DB.motion.setSticky(p, mode, DB.value('spin.sticky') && !input.spinFree);
       DB.motion.spinVelocity(p, mode);
     },
-    afterPhysics(p, mode) {
-      const transfer = DB.motion.roll(p, mode);
+    afterPhysics(p, mode, input, dt) {
+      const transfer = DB.motion.roll(p, mode, {
+        dt
+      });
       if (transfer) DB.diagnostics.record('spin:surface-transfer', transfer);
+    }
+  });
+  add({
+    id: 'attach',
+    label: 'Surface engage',
+    instant: true,
+    help: 'Tap to detach from a wall, roof or floor. While airborne, tap near a surface to reach toward it and engage again.',
+    controls: [{
+      id: 'surface.reach',
+      group: 'Surface engage',
+      label: 'Engage reach',
+      type: 'number',
+      default: 42,
+      min: 10,
+      max: 110,
+      step: 2
+    }, {
+      id: 'surface.pullTime',
+      group: 'Surface engage',
+      label: 'Reach time (seconds)',
+      type: 'number',
+      default: 0.14,
+      min: 0.06,
+      max: 0.4,
+      step: 0.01
+    }],
+    can: (p, input) => !!input.hit,
+    enter(p, input) {
+      DB.surfaceControl.engage(p, input.hit);
+      return {
+        label: 'Engaged'
+      };
+    },
+    disable() {
+      if (DB.world.player) DB.surfaceControl.release(DB.world.player, 'disabled', !!DB.world.player.attachment);
+    }
+  });
+  add({
+    id: 'slam',
+    label: 'Slam',
+    help: 'Swipe downward anywhere in play while airborne. Tap to disengage from a wall or roof first. The red falling blob splashes on landing and pushes nearby movable objects outward.',
+    unavailable: 'Detach from the surface before slamming',
+    controls: [{
+      id: 'slam.speed',
+      group: 'Slam',
+      label: 'Fall speed',
+      type: 'number',
+      default: 1300,
+      min: 350,
+      max: 2400,
+      step: 25
+    }, {
+      id: 'slam.radius',
+      group: 'Slam',
+      label: 'Impact radius',
+      type: 'number',
+      default: 190,
+      min: 50,
+      max: 420,
+      step: 5
+    }, {
+      id: 'slam.force',
+      group: 'Slam',
+      label: 'Object push impulse',
+      type: 'number',
+      default: 800,
+      min: 100,
+      max: 1800,
+      step: 25
+    }, {
+      id: 'slam.swipeDistance',
+      group: 'Gestures',
+      label: 'Slam swipe distance (px)',
+      type: 'number',
+      default: 48,
+      min: 24,
+      max: 130,
+      step: 2
+    }, {
+      id: 'slam.swipeTime',
+      group: 'Gestures',
+      label: 'Slam swipe window (ms)',
+      type: 'number',
+      default: 350,
+      min: 120,
+      max: 700,
+      step: 10
+    }],
+    can: p => DB.surfaceControl.airborne(p),
+    enter(p) {
+      DB.surfaceControl.release(p, 'slam');
+      DB.carry.drop('slam');
+      p.manualDetach = true;
+      p.detach = 0.2;
+      p.contacts = [];
+      p.grounded = false;
+      p.vx *= 0.15;
+      p.vy = DB.value('slam.speed');
+      p.splash = null;
+      return {
+        noGravity: true,
+        remaining: 6
+      };
+    },
+    update(p, mode, input, dt) {
+      p.vx *= Math.exp(-10 * dt);
+      p.vy = DB.value('slam.speed');
+    },
+    afterPhysics(p) {
+      const floor = p.contacts.find(c => c.normal.y < -0.55);
+      if (!floor || p.dead) return;
+      const radius = DB.value('slam.radius'),
+        force = DB.value('slam.force');
+      const impact = {
+        x: floor.point.x,
+        y: floor.point.y,
+        normal: {
+          ...floor.normal
+        },
+        radius
+      };
+      for (const orb of DB.world.items.filter(item => item.kind === 'orb')) {
+        const dx = orb.x - impact.x,
+          dy = orb.y - impact.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > radius + orb.w / 2) continue;
+        const weight = DB.clamp(1 - Math.max(0, distance - orb.w / 2) / radius, 0, 1);
+        const direction = DB.geometry.unit(dx, dy - 30);
+        orb.vx += direction.x * force * weight;
+        orb.vy += direction.y * force * weight - 100 * weight;
+        orb.ignorePlayerUntil = DB.world.time + 0.18;
+      }
+      p.vx = p.vy = 0;
+      p.manualDetach = false;
+      p.detach = 0;
+      p.splash = {
+        started: DB.world.time,
+        duration: 0.42,
+        normal: {
+          ...floor.normal
+        }
+      };
+      DB.mechanicsController.end('impact');
+      DB.events.emit('slam:impact', impact);
+      DB.diagnostics.record('slam:impact', impact);
     }
   });
   add({
