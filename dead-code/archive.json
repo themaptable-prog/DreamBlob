@@ -268,6 +268,26 @@
         "Preserve curved and transformed collision consistency.",
         "Preserve persistent setting IDs and active input ownership."
       ]
+    },
+    {
+      "id": "single-level-completion-notice",
+      "originalPath": "js/world.js",
+      "symbols": [
+        "step:goal completion branch"
+      ],
+      "purpose": "Announce reaching a goal while staying in the original single sandbox.",
+      "reason": "Course goals now dispatch their level and goal identities to the progression controller; the sandbox retains its exploration notice.",
+      "retiredInVersion": "0.06",
+      "replacement": [
+        "js/world.js: level:complete payload",
+        "js/course.js: completion and progression"
+      ],
+      "dependencies": [
+        "DB.app.toast",
+        "DB.events.emit"
+      ],
+      "source": "DB.app.toast('Dream reached \u00b7 keep exploring');\nDB.events.emit('level:complete');",
+      "restorationRequirements": "Use only for a standalone sandbox without course progression; restore a completion payload if the course controller is retained."
     }
   ]
 }

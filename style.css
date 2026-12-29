@@ -475,3 +475,28 @@ dialog::backdrop {
     width:82px
   }
 }
+
+#level-hint {
+  position:fixed;
+  left:max(20px,env(safe-area-inset-left));
+  top:100px;
+  max-width:min(440px,70vw);
+  white-space:pre-line;
+  font-size:10px;
+  line-height:1.8;
+  color:#b3c7da;
+  background:#0a0c14b8;
+  border-left:2px solid #86f1cc66;
+  padding:7px 12px;
+  pointer-events:none;
+}
+.level-choice {
+  display:block;
+  width:100%;
+  margin-top:8px;
+  text-align:left;
+}
+@media(max-width:700px) {
+  #level-hint {left:10px;top:90px;max-width:76vw;font-size:9px;}
+  #level-label {max-width:40vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+}

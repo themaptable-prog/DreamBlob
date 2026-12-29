@@ -312,8 +312,128 @@ DB.levels = (() => {
     y: 2600,
     text: 'THE FAR DREAM'
   }];
+  const marker = (id, kind, x, floorY) => ({
+    id,
+    kind,
+    x,
+    y: floorY - 44,
+    w: 38,
+    h: 80,
+    rot: 0
+  });
+  const orb = (id, x, floorY) => ({
+    id,
+    kind: 'orb',
+    x,
+    y: floorY - 24,
+    w: 32,
+    h: 32,
+    rot: 0
+  });
+  function terrain(id, width, height, top, curves = {}) {
+    const vertices = [...top, [width, height - 30], [0, height - 30]];
+    return surface(id, width / 2, height / 2, width, height, {
+      points: vertices.map(([x, y]) => ({
+        x: x - width / 2,
+        y: y - height / 2
+      })),
+      edges: vertices.map((_, i) => curves[i] ? {
+        cx: curves[i][0] - width / 2,
+        cy: curves[i][1] - height / 2
+      } : null)
+    });
+  }
+  function stage(number, title, direction, width, height, spawn, hint, items, labels = []) {
+    return {
+      id: 'course-' + number,
+      name: String(number).padStart(2, '0') + ' · ' + title,
+      direction,
+      difficulty: number === 10 ? 'Medium' : number <= 3 ? 'Beginner' : 'Easy',
+      width,
+      height,
+      spawn,
+      hint,
+      background: '#0a0c14',
+      items,
+      labels: labels.map(([x, y, text]) => ({
+        x,
+        y,
+        text,
+        color: '#85b8f68c'
+      }))
+    };
+  }
+  const campaign = [stage(1, 'A little wander', 'Sideways →', 1450, 850, {
+    x: 130,
+    y: 620
+  }, 'Steer right: drag on empty space or use →. Reach the glowing gate.', [terrain('meadow', 1450, 850, [[0, 680], [480, 680], [620, 650], [820, 650], [970, 680], [1450, 680]]), orb('hello-orb', 720, 650), marker('finish', 'goal', 1310, 680)], [[130, 545, 'A LITTLE WANDER →'], [1030, 565, 'THE GLOWING GATE IS THE FINISH']]), stage(2, 'Little leaps', 'Sideways →', 1700, 900, {
+    x: 130,
+    y: 635
+  }, 'Keep steering across tiny gaps. Flick upward or press Space to jump the wider one.', [surface('catch-floor', 850, 850, 1700, 60), surface('start', 220, 730, 440, 60), surface('step-a', 585, 710, 220, 60), surface('step-b', 850, 690, 240, 60), surface('last', 1370, 710, 620, 60), marker('checkpoint', 'checkpoint', 850, 660), marker('finish', 'goal', 1550, 680)], [[130, 565, 'SMALL GAPS, SMALL HOPS'], [1010, 555, 'HOP →'], [1090, 755, 'MISSED? THE FLOOR CATCHES YOU']]), stage(3, 'The first climb', 'Up ↑', 1450, 1500, {
+    x: 130,
+    y: 1250
+  }, 'Keep steering right to climb each wall and round its corner. Jump whenever you like.', [terrain('stair-garden', 1450, 1500, [[0, 1310], [360, 1310], [360, 1150], [590, 1150], [590, 990], [820, 990], [820, 830], [1050, 830], [1050, 670], [1450, 670]]), marker('checkpoint', 'checkpoint', 710, 990), marker('finish', 'goal', 1290, 670)], [[100, 1160, 'UP WE GO ↑'], [640, 870, 'KEEP STEERING AROUND THE CORNERS']]), stage(4, 'Soft landing', 'Down ↓', 1600, 1650, {
+    x: 140,
+    y: 295
+  }, 'Follow the terraces down. Tap the blob to detach; swipe down in the air to slam.', [terrain('downstairs', 1600, 1650, [[0, 350], [350, 350], [350, 590], [640, 590], [640, 830], [930, 830], [930, 1070], [1200, 1070], [1200, 1370], [1600, 1370]]), marker('checkpoint', 'checkpoint', 1040, 1070), orb('splash-orb-a', 1330, 1370), orb('splash-orb-b', 1410, 1370), marker('finish', 'goal', 1500, 1370)], [[110, 210, 'FOLLOW THE TERRACES ↓'], [710, 710, 'TAP TO LET GO · SWIPE DOWN TO SLAM']]), stage(5, 'Ripple garden', 'Sideways →', 1900, 1100, {
+    x: 130,
+    y: 725
+  }, 'Stay sticky and follow the rolling hills. Try Spin on a broad curve if you like.', [terrain('ripple', 1900, 1100, [[0, 790], [350, 790], [850, 790], [1350, 790], [1750, 790], [1900, 790]], {
+    1: [600, 390],
+    2: [1100, 1040],
+    3: [1550, 430]
+  }), marker('checkpoint', 'checkpoint', 1100, 915), marker('finish', 'goal', 1820, 790), surface('round-decoration', 1050, 400, 140, 140, {
+    shape: 'ellipse'
+  })], [[110, 630, 'RIPPLE GARDEN →'], [980, 540, 'ROUND THE HILLS, THROUGH THE DIP']]), stage(6, 'Cloud steps', 'Up ↑', 1700, 1700, {
+    x: 130,
+    y: 1440
+  }, 'Climb the broad steps. The moving cloud is an optional shortcut, with a safe floor below.', [terrain('cloud-stairs', 1700, 1700, [[0, 1500], [360, 1500], [360, 1300], [620, 1300], [620, 1100], [880, 1100], [880, 900], [1140, 900], [1140, 700], [1400, 700], [1400, 500], [1700, 500]]), surface('cloud-lift', 760, 1020, 180, 28, {
+    motion: {
+      dx: 0,
+      dy: -260,
+      period: 6,
+      phase: 0
+    }
+  }), marker('checkpoint', 'checkpoint', 1000, 900), marker('finish', 'goal', 1550, 500)], [[110, 1340, 'CLOUD STEPS ↑'], [920, 760, 'TAKE YOUR TIME']]), stage(7, 'The way back', 'Sideways ← / down', 1700, 1200, {
+    x: 1560,
+    y: 385
+  }, 'This time head left. Round the gentle hill, then follow the path downhill.', [terrain('leftbound', 1700, 1200, [[0, 960], [300, 960], [650, 800], [1000, 650], [1350, 440], [1700, 440]], {
+    2: [825, 460],
+    3: [1175, 680]
+  }), marker('checkpoint', 'checkpoint', 680, 757), marker('finish', 'goal', 150, 960), orb('trail-orb', 430, 901)], [[1300, 295, '← THE WAY BACK'], [280, 760, '← KEEP GOING']]), stage(8, 'Round and rising', 'Up ↑', 1750, 1600, {
+    x: 130,
+    y: 1350
+  }, 'A steeper climb with a slow lift and a rounded ledge. The staircase is always available.', [terrain('round-stairs', 1750, 1600, [[0, 1410], [360, 1410], [360, 1170], [650, 1170], [650, 930], [940, 930], [940, 690], [1150, 690], [1230, 690], [1230, 450], [1750, 450]], {
+    6: [1045, 590]
+  }), surface('slow-lift', 490, 1100, 140, 24, {
+    motion: {
+      dx: 0,
+      dy: -190,
+      period: 7,
+      phase: 0
+    }
+  }), marker('checkpoint', 'checkpoint', 800, 930), marker('finish', 'goal', 1580, 450)], [[100, 1250, 'ROUND AND RISING ↑'], [1260, 320, 'THE LAST LEDGE']]), stage(9, 'Raindrop lane', 'Down ↓', 1500, 1900, {
+    x: 160,
+    y: 245
+  }, 'Drop from terrace to terrace. Slam into the loose orbs for a splash, or take the slow route.', [terrain('rain-terraces', 1500, 1900, [[0, 300], [340, 300], [340, 650], [620, 650], [620, 1000], [680, 1000], [840, 1000], [900, 1000], [900, 1350], [1180, 1350], [1180, 1710], [1500, 1710]], {
+    5: [760, 860]
+  }), orb('rain-orb-a', 1040, 1350), orb('rain-orb-b', 1290, 1710), orb('rain-orb-c', 1370, 1710), marker('checkpoint', 'checkpoint', 1010, 1350), marker('finish', 'goal', 1410, 1710)], [[90, 155, 'RAINDROP LANE ↓'], [670, 820, 'DOWN, DOWN, DOWN'], [1000, 1230, 'SPLASH ZONE']]), stage(10, 'A small adventure', 'Across → / up ↑ / down ↓', 2600, 1600, {
+    x: 130,
+    y: 1260
+  }, 'Combine what you know: climb, cross the gaps, round the hill, then descend to the final gate.', [surface('safety-floor', 1300, 1510, 2600, 80), terrain('adventure-rise', 1250, 1450, [[0, 1320], [340, 1320], [340, 1130], [600, 1130], [600, 940], [850, 940], [850, 750], [1250, 750]]), surface('crossing', 1430, 770, 220, 40), surface('ferry', 1645, 770, 110, 30, {
+    motion: {
+      dx: 0,
+      dy: -65,
+      period: 5,
+      phase: 0
+    }
+  }), surface('hill', 1870, 820, 280, 240, {
+    shape: 'ellipse'
+  }), terrain('adventure-finish', 2600, 1600, [[0, 1530], [1710, 1530], [1710, 1120], [2070, 1120], [2070, 1320], [2600, 1320]]), marker('checkpoint', 'checkpoint', 1110, 750), marker('finish', 'goal', 2450, 1320)], [[100, 1150, 'ONE SMALL ADVENTURE →'], [1020, 610, 'CHECKPOINT · HOP THE GAPS'], [2090, 1170, 'THE LAST LITTLE DESCENT']])];
   return {
-    builtins: [workshop],
+    builtins: [...campaign, workshop],
+    campaign,
+    sandbox: workshop,
     blank
   };
 })();

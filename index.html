@@ -26,15 +26,17 @@ addEventListener('error',function(e){var message=e.message||('Could not load '+(
 <script defer src="js/editor.js"></script>
 <script defer src="js/render.js"></script>
 <script defer src="js/dev-menu.js"></script>
+<script defer src="js/course.js"></script>
 <script defer src="js/app.js"></script>
 </head>
 <body>
 <canvas id="game" aria-label="Dream Blob game canvas" tabindex="0"></canvas>
 <div id="boot-error" hidden></div>
 <header id="hud"><div class="wordmark">DREAM <strong>BLOB</strong><span id="version"></span></div><div id="status"></div></header>
+<div id="level-hint" hidden></div>
 <div id="corner-hint">swipe twice ↙ or double-click for dev</div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="playbar"><button id="pause" title="Pause">Ⅱ</button><button id="restart" title="Respawn">↺</button><span id="level-label"></span></div>
+<div id="playbar"><button id="pause" title="Pause">Ⅱ</button><button id="restart" title="Respawn">↺</button><button id="levels" title="Choose a level">Levels</button><span id="level-label"></span></div>
 <div id="editor-bar" hidden></div>
 <aside id="inspector" hidden></aside>
 <div id="dev-shade" hidden></div>

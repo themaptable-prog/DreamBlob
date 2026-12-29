@@ -60,7 +60,7 @@
     group: 'Gestures',
     label: 'Blob aiming',
     type: 'select',
-    default: 'outward',
+    default: 'pull',
     options: [{
       value: 'pull',
       label: 'Pull back'

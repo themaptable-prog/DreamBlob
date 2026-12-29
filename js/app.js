@@ -300,6 +300,7 @@ DB.app = (() => {
         let count = 0;
         while (accumulator >= step && count++ < 8) {
           DB.world.step(step);
+          DB.course.update(step);
           accumulator -= step;
           if (pauses.size) {
             accumulator = 0;
@@ -328,7 +329,7 @@ DB.app = (() => {
     document.getElementById('level-label').textContent = DB.world.definition.name;
     if (DB_BOOT_ERRORS.length) {
       for (const message of DB_BOOT_ERRORS) DB.diagnostics.error('boot', message);
-    } else toast('Drag to move · flick to jump · top-right ↙ ↙ for dev');
+    } else toast('Ten little dreams · reach the glowing gate');
     requestAnimationFrame(loop);
   });
   return api;

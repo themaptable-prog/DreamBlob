@@ -274,8 +274,8 @@ DB.world = (() => {
         }
         if (marker.kind === 'goal' && !goalReached) {
           goalReached = true;
-          DB.app.toast('Dream reached · keep exploring');
-          DB.events.emit('level:complete');
+          if (!DB.levels.campaign.some(level => level.id === definition.id)) DB.app.toast('Dream reached · keep exploring');
+          DB.events.emit('level:complete', {id: definition.id, goal: marker.id});
         }
       }
     }
