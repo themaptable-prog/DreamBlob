@@ -217,7 +217,8 @@ DB.surfacePaths = (() => {
     const current = body.vx * tx.x + body.vy * tx.y,
       target = analog * speed;
     const velocity = current + DB.clamp(target - current, -DB.value('move.accel') * Math.max(.03, grip) * dt, DB.value('move.accel') * Math.max(.03, grip) * dt);
-    if (Math.abs(velocity) > 1) {
+    if (Math.abs(velocity) > .02) {
+      state.travelSense = Math.sign(velocity);
       state.direction = {
         x: tx.x * Math.sign(velocity),
         y: tx.y * Math.sign(velocity)
@@ -245,7 +246,7 @@ DB.surfacePaths = (() => {
     };
     state.surfaceId = hit.item.id;
     const tx = tangent(state.normal),
-      sense = state.speed > 1 ? Math.sign(G.dot(state.direction, tx)) || state.sense : state.sense;
+      sense = Math.sign(G.dot(state.direction, tx)) || state.travelSense || state.sense;
     state.direction = {
       x: tx.x * sense,
       y: tx.y * sense

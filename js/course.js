@@ -22,9 +22,9 @@ DB.course = (() => {
     body.append(item);
   }
   function choose() {
-    DB.app.modal('Ten little dreams', body => {
+    DB.app.modal('Ten larger dreams', body => {
       const intro = document.createElement('p');
-      intro.textContent = 'A gentle start, a little higher, a little further. Levels advance automatically at each glowing gate. Replay any dream below.';
+      intro.textContent = 'Ten enclosed grounds with six districts or tiers each. Follow the checkpoint flags to the far gate; the next level opens automatically.';
       body.append(intro);
       for (const level of DB.levels.campaign) {
         button(body, (completed.has(level.id) ? '✓ ' : '') + level.name + ' · ' + level.direction + ' · ' + level.difficulty, () => start(level), level.id === DB.world.definition.id);

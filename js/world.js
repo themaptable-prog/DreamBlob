@@ -44,6 +44,9 @@ DB.world = (() => {
     vx: 0,
     vy: 0
   });
+  function instantiateRoom(level) {
+    return [...level.items, ...DB.enclosure.walls(level)].map(instantiate);
+  }
   function load(level, {
     keepPlayer = false
   } = {}) {
@@ -55,12 +58,13 @@ DB.world = (() => {
     DB.input?.cancel();
     DB.mechanics.all().forEach(m => m.reset?.());
     definition = DB.clone(level);
-    items = definition.items.map(instantiate);
+    items = instantiateRoom(definition);
     tick = 0;
     time = 0;
     checkpoint = DB.clone(definition.spawn);
     goalReached = false;
     player = playerState(previous || checkpoint);
+    DB.enclosure.contain(player, definition);
     DB.events.emit('world:loaded', definition.id);
     DB.diagnostics.record('level:load', {
       id: definition.id
@@ -69,7 +73,8 @@ DB.world = (() => {
   function respawn() {
     DB.input.cancel();
     player = playerState(checkpoint);
-    items = definition.items.map(instantiate);
+    DB.enclosure.contain(player, definition);
+    items = instantiateRoom(definition);
     goalReached = false;
     DB.events.emit('player:respawn');
     DB.diagnostics.record('player:respawn', checkpoint);
@@ -79,7 +84,7 @@ DB.world = (() => {
     if (!level || typeof level.name !== 'string' || !finite(level.width) || !finite(level.height) || level.width < 200 || level.height < 200 || level.width > 100000 || level.height > 100000 || !level.spawn || !finite(level.spawn.x) || !finite(level.spawn.y) || !Array.isArray(level.items) || level.items.length > 3000) throw Error('Invalid level data');
     const ids = new Set();
     for (const i of level.items) {
-      if (typeof i.id !== 'string' || !i.id || ids.has(i.id)) throw Error('Every item needs a unique ID');
+      if (typeof i.id !== 'string' || !i.id || i.id.startsWith(DB.enclosure.prefix) || ids.has(i.id)) throw Error('Every item needs a unique ID');
       ids.add(i.id);
       if (!['surface', 'orb', 'anchor', 'checkpoint', 'goal'].includes(i.kind) || ![i.x, i.y, i.w, i.h].every(finite) || i.w < 4 || i.h < 4 || i.rot != null && !finite(i.rot)) throw Error('Invalid item: ' + i.id);
       if (i.material != null && !['solid', 'ice', 'bounce', 'breakable', 'permeable', 'hazard', 'oneway'].includes(i.material)) throw Error('Unknown material: ' + i.material);
@@ -110,6 +115,7 @@ DB.world = (() => {
     return !item.broken && item.kind === 'surface' && !(item.material === 'permeable' && body.mode?.id === 'spin' && DB.value('spin.strength') >= (item.strength || 1));
   }
   function collide(body, collect, context = {}) {
+    DB.enclosure.contain(body, definition);
     const contacts = [];
     const collisionItems = context.items || items;
     const isPlayer = context.playerBody ?? body === player;
@@ -180,7 +186,7 @@ DB.world = (() => {
       item.previousX = item.x;
       item.previousY = item.y;
       const authored = definition.items.find(d => d.id === item.id);
-      if (authored.motion || authored.animation) Object.assign(item, G.animated(authored, time));
+      if (authored?.motion || authored?.animation) Object.assign(item, G.animated(authored, time));
       item.dx = item.x - item.previousX;
       item.dy = item.y - item.previousY;
     }
@@ -259,6 +265,13 @@ DB.world = (() => {
         }
       }
     }
+    if (DB.enclosure.contain(p, definition)) {
+      p.walkSurface = null;
+      p.attachment = null;
+      p.reach = null;
+      if (p.mode) DB.mechanicsController.end('room boundary');
+    }
+    for (const orb of items.filter(i => i.kind === 'orb')) DB.enclosure.contain(orb, definition);
     for (const marker of items.filter(i => ['checkpoint', 'goal'].includes(i.kind))) {
       if (Math.abs(p.x - marker.x) < marker.w / 2 + p.r && Math.abs(p.y - marker.y) < marker.h / 2 + p.r) {
         if (marker.kind === 'checkpoint' && checkpoint.id !== marker.id) {
@@ -275,7 +288,10 @@ DB.world = (() => {
         if (marker.kind === 'goal' && !goalReached) {
           goalReached = true;
           if (!DB.levels.campaign.some(level => level.id === definition.id)) DB.app.toast('Dream reached · keep exploring');
-          DB.events.emit('level:complete', {id: definition.id, goal: marker.id});
+          DB.events.emit('level:complete', {
+            id: definition.id,
+            goal: marker.id
+          });
         }
       }
     }
@@ -368,6 +384,7 @@ DB.world = (() => {
         items: predictedItems,
         dt
       });
+      DB.enclosure.contain(body, definition);
       // Ballistic previews end at first contact; rolling previews follow transfers.
       if (body.dead || context.hits.length && !body.mode) {
         impact = {
@@ -407,7 +424,7 @@ DB.world = (() => {
     player: DB.clone(player),
     checkpoint: DB.clone(checkpoint),
     goalReached,
-    items: items.map(i => ({
+    items: items.filter(i => !i.boundary).map(i => ({
       id: i.id,
       x: i.x,
       y: i.y,
@@ -424,12 +441,13 @@ DB.world = (() => {
     p.vx = data.player.vx;
     p.vy = data.player.vy;
     p.jumps = DB.clamp(Number(data.player.jumps) || 0, 0, 5);
+    DB.enclosure.contain(p, definition);
     player = p;
     tick = Math.max(0, Number(data.tick) || 0);
     time = Math.max(0, Number(data.time) || 0);
     for (const saved of data.items) {
       const item = items.find(i => i.id === saved.id);
-      if (item && [saved.x, saved.y, saved.vx, saved.vy].every(Number.isFinite)) {
+      if (item && !item.boundary && [saved.x, saved.y, saved.vx, saved.vy].every(Number.isFinite)) {
         Object.assign(item, {
           x: saved.x,
           y: saved.y,
@@ -470,7 +488,7 @@ DB.world = (() => {
     predictShot,
     authored: () => DB.clone(definition),
     syncEdit() {
-      items = definition.items.map(instantiate);
+      items = instantiateRoom(definition);
     },
     setDefinition(level) {
       validate(level);

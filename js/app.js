@@ -329,7 +329,7 @@ DB.app = (() => {
     document.getElementById('level-label').textContent = DB.world.definition.name;
     if (DB_BOOT_ERRORS.length) {
       for (const message of DB_BOOT_ERRORS) DB.diagnostics.error('boot', message);
-    } else toast('Ten little dreams · reach the glowing gate');
+    } else toast('Ten enclosed grounds · follow the flags to the far gate');
     requestAnimationFrame(loop);
   });
   return api;
