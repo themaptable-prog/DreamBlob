@@ -49,8 +49,16 @@
   n('spin.strength', 'Spin', 'Strength', 1, 1, 3, 1);
   n('booster.duration', 'Booster', 'Burn time', 1.2, .2, 3, .1);
   n('booster.thrust', 'Booster', 'Acceleration', 1150, 300, 2400, 25);
-  b('view.guides', 'View', 'Desktop control guide (V)', true);
+  b('view.guides', 'View', 'Desktop control guide (V)', false);
   b('view.brush', 'View', 'Repaint during camera travel', true);
+  DB.setting({
+    id:'view.finish', group:'View', label:'Paint finish', type:'select', default:'bristle',
+    options:[
+      {value:'bristle',label:'Dry brush'},
+      {value:'hatch',label:'Crosshatch'},
+      {value:'chalk',label:'Soft chalk'}
+    ]
+  });
   b('view.labels', 'View', 'Show text & gameplay diagnostics', false);
   b('session.playground', 'Session', 'Start in developer playground', false);
   n('hover.duration', 'Hover', 'Duration (seconds)', 1.5, 0.2, 6, 0.1);

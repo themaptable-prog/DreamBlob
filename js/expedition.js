@@ -126,6 +126,7 @@ DB.expedition = (() => {
       home: a.x,
       base: a.y,
       hp: a.boss ? 8 : a.type === 'wisp' ? 3 : ['crawler','tainted'].includes(a.type) ? 2 : 1,
+      face:1, stride:0, task:'rest', alarm:0, open:0,
       exposed: 0, blocked: 0, recoil: 0, wind: 0, rush: 0,
       hurt: 0,
       wait: 0
@@ -266,7 +267,7 @@ DB.expedition = (() => {
       return;
     }
     a.hp -= strength;
-    a.hurt = .33;
+    a.hurt = kind === 'light' ? .27 : .33;
     a.wind = a.rush = 0;
     if (!a.boss) a.wait = .7;
     a.recoil = Math.sign(a.x-origin.x || 1);
@@ -377,55 +378,35 @@ DB.expedition = (() => {
   function light(input, dt) {
     const p = player(),
       l = input.light;
-    beam = null;
-    if (grip || !DB.enabled('light')) {
-      stopFocus();
-      return;
-    }
+    if (grip || !DB.enabled('light')) return stopFocus();
     if (input.blast && DB.combat.use('blast')) {
-      if (p.mode?.id === 'slam') p.sunfall = true;else {
+      if (p.mode?.id === 'slam') p.sunfall = true;
+      else {
         explode(p);
-        bolts = bolts.filter(b => range(p, b) > 190);
-      }
-      stopFocus();
-      return;
-    }
-    if (!l) return stopFocus();
-    if (l.mode === 'pulse') {
-      stopFocus();
-      if (DB.combat.use('pulse')) {
-        shots.push({
-          x: p.x,
-          y: p.y,
-          d: l.d,
-          left: 540,
-          wait: p.mode?.id === 'hover' ? .34 : 0
-        });
-      }
-    } else {
-      if (!focus && !DB.combat.use('focus')) return;
-      focus += dt;
-      DB.combat.drain(dt * 31);
-      if (focus >= 2.55 || DB.combat.empty) return stopFocus();
-      const hit = G.ray(p, l.d, DB.world.shapes(), 690);
-      beam = {
-        x: p.x,
-        y: p.y,
-        d: l.d,
-        len: hit?.distance ?? 690,
-        charge: Math.min(1, focus / .47),
-        spin: p.mode?.id === 'spin'
-      };
-      if (beam.charge === 1) {
-        for (const a of actors) {
-          const dx = a.x - p.x,
-            dy = a.y - p.y,
-            u = dx * l.d.x + dy * l.d.y;
-          if (u > 0 && u < beam.len && Math.abs(dx * l.d.y - dy * l.d.x) < 27) harm(a, 'light');
-        }
-        if (beam.spin) area(p, 90, 'light');
+        bolts = bolts.filter(b => range(p,b)>190);
       }
     }
+    if (l?.mode === 'pulse' && DB.combat.use('pulse')) {
+      shots.push({x:p.x,y:p.y,d:l.d,left:540,wait:p.mode?.id === 'hover' ? .34 : 0});
+    }
+    if (l?.mode === 'focus' && !beam && DB.combat.use('focus')) {
+      beam = {d:l.d, remaining:DB.combat.light.duration};
+    }
+    if (!beam) return;
+    if (focus >= DB.combat.light.duration-1e-8) return stopFocus();
+    if (l?.mode === 'focus') beam.d = l.d;
+    focus += dt;
+    const d = beam.d;
+    beam.remaining = Math.max(0,DB.combat.light.duration-focus);
+    beam.x = p.x;
+    beam.y = p.y;
+    beam.len = G.ray(p,d,DB.world.shapes(),690)?.distance ?? 690;
+    beam.spin = p.mode?.id === 'spin';
+    for (const a of actors) {
+      const dx = a.x-p.x, dy = a.y-p.y, u = dx*d.x+dy*d.y;
+      if (u>0 && u<beam.len && Math.abs(dx*d.y-dy*d.x)<27) harm(a,'light');
+    }
+    if (beam.spin) area(p,90,'light');
   }
   function wound(source) {
     if (grip || invulnerable > 0) return false;
@@ -434,7 +415,6 @@ DB.expedition = (() => {
     flash = .4;
     ring(p, 64, '#ff8184', .28);
     scatter(p, '#acffdf', 13, Math.sign(p.x-source.x));
-    stopFocus();
     p.burstUntil = 0;
     p.stunnedUntil = DB.world.time + .16;
     p.wounds = (p.wounds || 0) + 1;
@@ -463,7 +443,7 @@ DB.expedition = (() => {
     flash -= dt;
     invulnerable -= dt;
     if (p.mode?.id !== 'slam') p.sunfall = false;
-    if (!(p.stunnedUntil > DB.world.time)) light(input, dt);
+    light(input, dt);
     for (const s of shots) {
       if (s.wait > 0) {
         s.wait -= dt;
@@ -520,6 +500,7 @@ DB.expedition = (() => {
           if (!save.flags['weave-lock'] && (near < 43 || DB.world.items.some(i => i.kind === 'orb' && range(i, a) < 50))) power('weave-lock', a);
           continue;
         case 'cradle':
+          a.open += ((near<82?1:0)-a.open)*dt*5;
           if (near < 55 && p.wounds) {
             p.wounds = 0;
             ring(a, 70, '#a1ffc7');
@@ -532,7 +513,9 @@ DB.expedition = (() => {
             const limit = a.id.startsWith('weave') ? 46 : a.id.startsWith('seep') ? 72 : 146;
             const sees = near < (taint ? 265 : 196) && visible(a,p);
             const facing = Math.sign(p.x-a.x || 1);
-            let step = (a.home + Math.sin(phase)*limit*.54 - a.x)*1.6;
+            const forage = !taint && !sees && Math.cos(phase*1.4)>.22;
+            a.task=forage?'dig':sees?'hunt':taint?'root':'patrol';
+            let step=forage ? 0 : (a.home + Math.sin(phase)*limit*.54 - a.x)*1.6;
             if (a.hurt > 0) step = a.recoil * 365 * a.hurt;
             else if (a.exposed > 0) step = sees ? -facing*47 : step;
             else if (a.wind > 0) {
@@ -552,6 +535,9 @@ DB.expedition = (() => {
                 a.wind = taint ? .57 : .36;
               }
             } else if (sees && a.wait > .65) step = -facing*64;
+            if(Math.abs(step)>3) a.face = Math.sign(step);
+            if(a.wind>0 || a.rush>0) a.face=a.dir;
+            a.stride+=Math.abs(step)*dt*.095;
             a.x = DB.clamp(a.x + step*dt, a.home-limit, a.home+limit);
           }
           break;
@@ -560,10 +546,12 @@ DB.expedition = (() => {
             let x = a.home + Math.sin(phase * 1.3) * 113;
             let y = a.base + Math.cos(phase * 1.9) * 48;
             const glare = lights.find(l => range(a,l) < l.r * .75);
+            a.task=a.boss?'guard':near<320?'stalk':'drift';
             if (a.hurt > 0 || glare && !a.boss) {
               x = a.x + (a.hurt > 0 ? a.recoil : Math.sign(a.x-glare.x || 1)) * 70;
               y = a.base - 66;
             } else if (!a.boss && near < 320 && visible(a,p)) {
+              a.task='dive';
               x = p.x + 24*Math.sin(phase*3);
               y = p.y - 25 + Math.cos(phase*3.5)*36;
             }
@@ -591,8 +579,10 @@ DB.expedition = (() => {
           break;
         case 'bot':
           a.friendly = !!save.flags[a.id];
-          a.x = a.home + Math.sin(phase) * 95;
-          a.y = a.base + Math.cos(phase * 3) * 8;
+          a.task = a.friendly ? 'escort' : near < 150 ? 'inspect' : Math.cos(phase)>.08 ? 'repair' : 'survey';
+          const target = a.task==='repair' ? a.home+53 : a.friendly && near<175 ? p.x : a.home+Math.sin(phase)*85;
+          a.x += (DB.clamp(target,a.home-100,a.home+100)-a.x)*dt*2.1;
+          a.y = a.base + Math.cos(phase * 3) * 6;
           if (a.friendly) {
             if (near < 100) invulnerable = Math.max(invulnerable, .45);
             if (a.wait <= 0 && actors.some(other => ['crawler','tainted'].includes(other.type) && range(a,other)<100 && visible(a,other))) {
@@ -618,14 +608,25 @@ DB.expedition = (() => {
           continue;
         case 'moth': {
           const lamp = lights.find(l => range(l,a) < 250 && visible(a,l));
-          a.x += ((lamp?.x ?? a.home) + Math.sin(phase)*59 - a.x)*dt*2;
-          a.y += ((lamp?.y ?? a.base) - (lamp ? 36 : 0) + Math.sin(phase*2)*25 - a.y)*dt*2;
+          a.alarm=Math.max(0,a.alarm-dt);
+          if(near<68 && Math.hypot(p.vx,p.vy)>100) a.alarm=.82;
+          const feeding = lamp || Math.sin(phase*1.42)>.43;
+          a.task=a.alarm?'scatter':feeding?'sip':'flutter';
+          const x=lamp ? lamp.x : a.home + Math.sin(phase)*(feeding?16:60);
+          const y=lamp ? Math.min(a.base,lamp.y-35) : a.base+(feeding?20:Math.sin(phase*2)*29);
+          a.x += (x-a.x)*dt*2;
+          a.y += (y-(a.alarm?60:0)-a.y)*dt*3;
           continue;
         }
-        case 'grazer':
-          a.x += dt * (near < 115 ? Math.sign(a.x-p.x || 1)*112 : (a.home + Math.sin(phase)*59-a.x));
-          a.x = DB.clamp(a.x, a.home-96, a.home+96);
+        case 'grazer': {
+          const flee=near<115, eat=!flee && Math.cos(phase)>.02;
+          a.task=flee?'flee':eat?'feed':'amble';
+          const movement = flee ? Math.sign(a.x-p.x || 1)*122 : eat?0:(a.home+Math.sin(phase)*59-a.x);
+          a.x=DB.clamp(a.x+dt*movement,a.home-96,a.home+96);
+          if(Math.abs(movement)>1) a.face=Math.sign(movement);
+          a.stride+=Math.abs(movement)*dt*.09;
           continue;
+        }
         case 'source':
           if (a.wait <= 0 && actors.filter(b => b.source === a.id && !b.dead).length < 2) {
             actors.push({

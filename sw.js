@@ -3,6 +3,8 @@ importScripts('./js/version.js');
 const prefix='dream-blob.'+self.registration.scope+'.';
 const current=prefix+self.DREAM_VERSION;
 const files=[
+  "./relics.png",
+  "./js/wildlife.js",
   "./deck.png",
   "./icon-192.png",
   "./icon-512.png",

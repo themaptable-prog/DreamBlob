@@ -1,2 +1,2 @@
 'use strict';
-self.DREAM_VERSION='2026.12.30.2';
+self.DREAM_VERSION='2026.12.30.3';

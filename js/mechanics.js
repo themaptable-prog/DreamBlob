@@ -402,7 +402,7 @@ DB.mechanicsController = (() => {
       DB.diagnostics.record('slam:impact', impact);
     }
   });
-  for (const [id, label, help] of [['burst', 'Sideways burst', 'Flick horizontally on empty space or use Shift and a direction.'], ['slap', 'Slap', 'Swipe down on the ground or press S.'], ['squeeze', 'Squeeze', 'Steer into a low opening. While compressed you can only crawl or retreat.'], ['light', 'Light', 'Drag the second touch or right mouse to fire. Return to the touch origin to swap Pulse and Focus. Tap instead for Blast.']]) add({
+  for (const [id, label, help] of [['burst', 'Sideways burst', 'Flick horizontally on empty space or use Shift and a direction.'], ['slap', 'Slap', 'Swipe down on the ground or press S.'], ['squeeze', 'Squeeze', 'Steer into a low opening. While compressed you can only crawl or retreat.'], ['light', 'Light', 'Use a second touch, right mouse or F. Tap for one pulse. Drag within 315 ms for repeating pulses. Hold still for 315 ms to start a five-second beam. Drag to steer, release to lock direction. Tap both thumbs together or press X for Blast.']]) add({
     id,
     label,
     help,

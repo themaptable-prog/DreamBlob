@@ -2,7 +2,7 @@
 
 DB.render = (() => {
   const canvas = document.getElementById('game'),
-    ctx = canvas.getContext('2d'),
+    screen = canvas.getContext('2d'),
     G = DB.geometry,
     T = DB.theme;
   const camera = {
@@ -10,6 +10,7 @@ DB.render = (() => {
     y: 950,
     scale: 1
   };
+  let ctx=screen;
   let width = innerWidth,
     height = innerHeight,
     fx = [],
@@ -23,6 +24,7 @@ DB.render = (() => {
       Math.sqrt((phone ? 1400000 : 5600000) / Math.max(1, width * height)));
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
+    ctx=screen;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   canvas.addEventListener('contextlost', () => {
@@ -456,10 +458,13 @@ DB.render = (() => {
     const dt = Math.min((now - last) / 1000, .05);
     last = now;
     updateCamera(dt);
+    DB.brush.begin(camera,width,height,dt);
+    ctx = DB.brush.surface(screen);
     ctx.fillStyle = DB.world.definition.background || T.bg;
     ctx.fillRect(0, 0, width, height);
-    DB.brush.begin(camera, width, height, dt);
     DB.painting.back(ctx, camera, width, height);
+    DB.brush.lay(screen,false);
+    ctx=DB.brush.surface(screen);
     ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.scale(camera.scale, camera.scale);
@@ -524,6 +529,8 @@ DB.render = (() => {
     DB.painting.front(ctx, camera, width, height);
     if (DB.editor.active) editOverlay();
     ctx.restore();
+    DB.brush.lay(screen,true);
+    ctx=screen;
     DB.painting.veil(ctx, camera, width, height);
     overlays();
     DB.guide.draw(ctx, width, height);

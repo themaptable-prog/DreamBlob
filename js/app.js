@@ -87,7 +87,7 @@ DB.app = (() => {
       const title = document.createElement('h3');
       title.textContent = 'Editor & keyboard';
       const text = document.createElement('p');
-      text.textContent = 'Arrows or A/D move, Space jumps. E interacts, Q changes Launch/Spin. G grapples, T uses rope. Right drag or hold F to shine toward the mouse. R swaps Pulse/Focus. X blasts. H hovers. Shift bursts, S slaps or slams, B boosts. M opens the map. V toggles desktop guides. Gold tracks light reserves, coral tracks physical recovery. Double-tap or swipe inward twice from the upper right for the workshop. Editor: pan, pinch or wheel to zoom, Delete to remove, Ctrl/Cmd+Z to undo.';
+      text.textContent = 'Arrows or A/D move, Space jumps. E interacts, Q changes Launch/Spin. G grapples, T uses rope. Right mouse or F fires light. Drag immediately for pulses, or hold still for 315 ms to start the five-second beam. X blasts. H hovers. Shift bursts, S slaps or slams, B boosts. M opens the map. V toggles desktop guides. Gold tracks the beam, coral tracks physical recovery. Double-tap or swipe inward twice from the upper right for the workshop. Editor: pan, pinch or wheel to zoom, Delete to remove, Ctrl/Cmd+Z to undo.';
       body.append(title, text);
     });
   }

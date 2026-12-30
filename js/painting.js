@@ -91,28 +91,144 @@ DB.painting = (() => {
     g.addColorStop(1, '#07121c99');
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
+    habitat(r,cam,w,h);
+  }
+  const atlas = new Image();
+  atlas.src='relics.png';
+  const cuts=[[0,14,509,473],[523,8,486,479],[1026,72,510,415],[0,648,509,293],[516,535,496,417],[1028,533,507,426]];
+  function relic(n,x,y,w,h,opacity=1,flip=1) {
+    if (!ready(atlas)) return;
     c.save();
-    c.scale(cam.scale, cam.scale);
-    c.translate(w / 2 / cam.scale - cam.x * .65, h / 2 / cam.scale - cam.y * .62);
-    for (let x = -240; x < r.width + 500; x += 670) {
-      c.strokeStyle = '#06151d70';
-      c.lineWidth = 24;
-      c.beginPath();
-      c.moveTo(x, 1100);
-      c.lineTo(x, 280);
-      c.bezierCurveTo(x, -70, x + 650, -70, x + 650, 280);
-      c.lineTo(x + 650, 1100);
-      c.stroke();
-      line(x + 11, 280, x + 11, 1000, '#dfc49733', 4);
-      for (let i = 0; i < 7; i++) {
-        const u = x + 17 + i * 22,
-          v = 60 + rnd(x + i) * 240;
-        line(u, -220, u, v, '#08171e99', 1 + i % 3);
-        if (i % 2) oval(u, v, 4, 12, '#102129aa');
+    c.translate(x,y);c.scale(flip,1);
+    c.globalAlpha *= opacity;
+    c.drawImage(atlas,...cuts[n],-w/2,-h,w,h);
+    c.restore();
+  }
+  // Fragments of the original drive, the settlement and its later growth.
+  const sets={
+    wake:[[0,38,189],[4,293,130],[3,518,200],[2,986,181],[4,1765,94]],
+    weave:[[0,500,164],[2,895,144],[0,1390,229],[4,2070,188]],
+    court:[[3,336,240],[0,774,333],[2,1360,407]],
+    hollow:[[4,303,105],[3,832,217],[4,1125,296],[4,1454,148]],
+    loft:[[0,214,284],[4,716,274],[3,939,320],[4,1210,329]],
+    vent:[[0,381,233],[0,563,314],[2,1110,210]],
+    cistern:[[0,384,239],[3,1098,312],[4,1505,285]],
+    bell:[[0,482,280],[2,987,388],[0,1474,263]],
+    relay:[[0,229,162],[2,1258,413],[5,1897,188]],
+    kiln:[[2,252,163],[0,813,276],[0,1600,238]],
+    crown:[[5,483,192],[0,1020,379],[5,1622,345]],
+    mill:[[2,300,138],[0,870,321],[2,1208,302]],
+    eye:[[2,1268,594],[5,1683,175]],
+    loom:[[0,540,344],[3,1120,222],[0,1797,155]],
+    seal:[[0,218,325],[2,853,435],[0,1482,325]],
+    well:[[5,196,222],[4,827,212],[5,1260,396]],
+    seep:[[5,540,258],[3,1178,219],[5,1850,135]],
+    shelter:[[0,325,215],[4,608,181],[0,1631,377]],
+    ossuary:[[5,641,207],[5,1271,378],[4,1538,102]],
+    heart:[[5,635,343],[2,1545,644],[5,1987,278]]
+  };
+  function habitat(r,cam,w,h) {
+    const colors=theme(), t=exp.state.clock;
+    c.save();
+    c.translate(w/2,h/2); c.scale(cam.scale,cam.scale); c.translate(-cam.x,-cam.y);
+    const left=cam.x-w/(2*cam.scale),right=2*cam.x-left;
+    for (const [n,x,width] of sets[r.id]||[]) {
+      if (x+width<left || x-width>right) continue;
+      const height=width*cuts[n][3]/cuts[n][2];
+      relic(n,x,r.floor+6,width,height,n===4?.87:n===3?.5:.66,x%2?1:-1);
+      if(n===4) shine(x,r.floor-height*.55,width*.48,'#ffb848',.23);
+    }
+    for(let x=0;x<r.width+140;x+=119) {
+      if(x<left-180 || x>right+180)continue;
+      const j=x+r.floor, sz=64+rnd(j)*102;
+      relic(r.art===2 && rnd(j)<.36 ?5:3,x,r.floor+7,sz,sz*(.23+rnd(j+1)*.23),.79,rnd(x)>.5?1:-1);
+    }
+    if (['cistern','court','well'].includes(r.id)) {
+      for(let k=0;k<95;k++) {
+        const x=r.width*(.18+.64*rnd(k+7));
+        const y=(t*(106+rnd(k)*130)+k*617)%r.floor;
+        line(x,y,x-1,y+8,'#adf5f963',.9);
+        if(y>r.floor-30) oval(x,r.floor-2,15*(1-(r.floor-y)/30),1,null,0,'#c7f5ff8c');
+      }
+    }
+    c.restore();
+    c.save();
+    c.scale(cam.scale,cam.scale);
+    c.translate(w/2/cam.scale-cam.x*.76,h/2/cam.scale-cam.y*.8);
+    for (let k=0;k<17;k++) {
+      const x=k*164+rnd(k)*84;
+      const y=30+rnd(k+6)*r.floor*.44;
+      c.beginPath(); c.moveTo(x-174,-32);
+      c.quadraticCurveTo(x,y*1.45,x+109,-31);
+      c.strokeStyle='#07131c94'; c.lineWidth=1+3*rnd(x+1);c.stroke();
+      line(x,-90,x,y,'#07151eaa',1.8);
+      if(k%3===0) {
+        oval(x,y,4,12,'#12232d',0,'#bc996e',.8);
+        oval(x,y+3,1.8,5,colors[0]);
+        shine(x,y,34,colors[0],.32);
       }
     }
     c.restore();
   }
+  function pathChip(side,dir,j,out,colors,f) {
+    c.fillStyle=colors[2];c.beginPath();
+    c.moveTo(side-dir*8,j-7);c.lineTo(out,j-4);
+    c.lineTo(out-dir*2,j+3);c.lineTo(side-dir*10,j+9);c.fill();
+    line(out,j-4,side-dir*7,j+4,colors[1],2);
+    if(f>.71) leaf(out,j,5+7*f,dir*1.35,colors[1]);
+  }
+  function fringe(i,b,ceiling) {
+    const colors=theme(), width=b.maxX-b.minX;
+    c.save();
+    c.translate(b.minX,ceiling?b.maxY:b.minY);
+    if(ceiling)c.scale(1,-1);
+    const {x:cx,scale}=DB.render.camera;
+    const extent=innerWidth/(2*scale)+50;
+    const end=Math.min(width,cx-b.minX+extent);
+    const first=Math.max(0,Math.floor((cx-b.minX-extent)/7)*7);
+    for(let x=first;x<end;x+=7) {
+      const k=x+i.w;
+      const a=rnd(k);
+      const h=(ceiling?7:3)*a+.4;
+      const bend=9*rnd(k+12)-5;
+      c.fillStyle=colors[a>.55 ? 2:1]+'b8';
+      c.beginPath();c.moveTo(x-8,2);c.quadraticCurveTo(x+bend,-h*1.7,x+9,1);c.lineTo(x+4,3);c.fill();
+      line(x+bend,-h,x+6,0,colors[0]+'aa',1.15);
+      if(a>(ceiling?.87:.94)) {
+        const len=(ceiling?41:15)*rnd(k+38)+5;
+        line(x,0,x+bend,-len,colors[2],1.9);
+        for(let j=0;j<4;j++) leaf(x+bend*j/4,-len*j/4,4+9*rnd(k+j),j%2?.96:-1,colors[j===3?0:1]);
+        if(a>.96) oval(x+bend,-len,1.5,3,'#ffd694');
+      }
+    }
+    if (!i.deck && i.h>53) {
+      for (const side of [0,width]) {
+        const dir=side?1:-1;
+        for(let j=4;j<Math.min(210,i.h);j+=8) {
+          const f=rnd(j+side+width),out=side+dir*(1+f*6);
+          pathChip(side,dir,j,out,colors,f);
+        }
+      }
+    }
+    if(ceiling && width>110) {
+      relic(3,26,16,121,40,.65);
+      relic(3,width-29,16,115,49,.64,-1);
+    }
+    c.restore();
+  }
+  function shadow(cam,w,h,r) {
+    const a=DB.render.toScreen({x:0,y:0}), b=DB.render.toScreen({x:r.width,y:r.floor+148});
+    function fade(x,y,u,v) {
+      const g=c.createLinearGradient(x,y,u,v);
+      g.addColorStop(0,'#01050900'); g.addColorStop(.58,'#010509a6'); g.addColorStop(1,'#010409');
+      c.fillStyle=g; c.fillRect(0,0,w,h);
+    }
+    if(a.x>-60)fade(a.x+58,0,a.x-15,0);
+    if(b.x<w+60)fade(b.x-58,0,b.x+15,0);
+    if(a.y>-78)fade(0,a.y+77,0,a.y-5);
+    if(b.y<h+100)fade(0,b.y-98*cam.scale,0,b.y+6);
+  }
+
   function deck(i) {
     const r = DB.world.definition,
       colors = theme(),
@@ -161,6 +277,11 @@ DB.painting = (() => {
         }
       }
     }
+    if (ceiling && !i.pinch) {
+      const shadow=c.createLinearGradient(0,25,0,Math.max(100,h*.58));
+      shadow.addColorStop(0,'#02061000');shadow.addColorStop(1,'#020610f9');
+      c.fillStyle=shadow;c.fillRect(0,0,w,h);
+    }
     if (i.deck) {
       const bottom = c.createLinearGradient(0, 0, 0, h);
       bottom.addColorStop(0, '#050d1500');
@@ -186,31 +307,17 @@ DB.painting = (() => {
     }
     if (i.material === 'bounce') for (let j = 10; j < w; j += 22) oval(j, 5, 12, 8, '#ff8584');
     if (i.motion) for (let j = 12; j < w; j += 27) oval(j, 14, 5, 3, '#fedb8a');
-    DB.brush.deck(c,b,colors,ceiling);
     c.restore();
     c.save();
     c.lineJoin = 'round';
     c.beginPath();
     pts.forEach((p, n) => n ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y));
     c.closePath();
-    c.strokeStyle = i.pinch ? '#ffcf84' : colors[0] + '9a';
+    c.strokeStyle = i.pinch ? '#ffcf84' : colors[0] + '46';
     c.lineWidth = i.pinch ? 2.2 : 1.45;
     c.stroke();
     c.restore();
-    if (i.boundary || i.shutter || i.points || i.motion || i.material !== 'solid') return;
-    for (let j = 9; j < w - 4; j += 13) {
-      const xx = x + j,
-        yy = ceiling ? y + h : y,
-        v = rnd(xx + i.y),
-        dir = ceiling ? Math.PI : 0;
-      if (v > .58) {
-        for (let n = 0; n < 4; n++) leaf(xx, yy, 4 + v * 13 * rnd(j + n), dir + (n - 1.5) * .58, n % 2 ? colors[1] : colors[2]);
-        if (v > .9) {
-          line(xx, yy, xx + 1, yy + (ceiling ? 10 : -10), colors[0]);
-          oval(xx + 1, yy + (ceiling ? 10 : -10), 2.5, 2, '#ffdc95');
-        }
-      }
-    }
+    if (!i.boundary && !i.shutter && !i.points && !i.motion && !i.pinch && i.material==='solid') fringe(i,b,ceiling);
   }
   function item(ctx, i) {
     c = ctx;
@@ -249,7 +356,10 @@ DB.painting = (() => {
     c.save();
     c.translate(d.x, d.y);
     const near = Math.hypot(DB.world.player.x - d.x, DB.world.player.y - d.y + 33) < 88;
-    for (let i = 0; i < 4; i++) {
+    if (ready(atlas)) {
+      relic(1,0,3,148,142);
+      oval(0,-2,28,3,col+'72');
+    } else for (let i = 0; i < 4; i++) {
       const w = 44 - i * 6;
       c.fillStyle = ['#0d1822', '#775744', '#142732', '#071520'][i];
       c.strokeStyle = i === 3 ? col : '#b99668';
@@ -283,11 +393,7 @@ DB.painting = (() => {
     c.restore();
   }
   function actor(a) {
-    const {
-        save,
-        clock
-      } = exp.state,
-      t = clock + a.home * .1;
+    const {save, clock} = exp.state;
     c.save();
     c.translate(a.x, a.y);
     if (a.wind > 0) {
@@ -306,26 +412,15 @@ DB.painting = (() => {
     if (['keeper', 'memory', 'bot'].includes(a.type) && Math.hypot(a.x - DB.world.player.x, a.y - DB.world.player.y) < 90) {
       oval(0, 0, 40 + Math.sin(clock * 5) * 3, 40 + Math.sin(clock * 5) * 3, null, 0, '#fff7a787', 1.5);
     }
+    if (DB.wildlife.draw(c,a,clock)) {
+      c.restore();
+      return;
+    }
     if (a.type === 'plate') {
       const col = save.flags['weave-lock'] ? '#8cffe4' : '#ffb25c';
       oval(0, 4, 44, 6, '#513c25', 0, col, 2);
       oval(0, 0, 30, 4, col);
       shine(0, 0, 58, col);
-    } else if (a.type === 'moth') {
-      for (const j of [-1, 1]) {
-        oval(j * 8, -5, 6, 12, '#ffde98', j * (.65 + Math.sin(t * 9) * .52));
-        oval(j * 6, 5, 4, 6, '#ee935b', -j * .57);
-      }
-      oval(0, 0, 2, 7, '#633a2c');
-      shine(0, 0, 42, '#ffbf6f');
-    } else if (a.type === 'source' || a.type === 'cradle') {
-      for (let k = -4; k <= 4; k++) leaf(k * 3, 16, 30 + 16 * Math.cos(k), k * .38, '#327068');
-      oval(0, 0, 16, 6, '#132a31', 0, '#93cdb7', 3);
-      if (a.type === 'cradle') for (let j = -1; j <= 1; j++) oval(j * 11, -8, 7, 13, '#baddb4', j * .36);
-    } else if (a.type === 'bubble') {
-      oval(0, 0, 19, 19, '#9cffe632', 0, '#acf6ea', 1.4);
-      oval(-7, -10, 6, 2, '#fbfff0', -.55);
-      oval(9, 10, 5, 1.5, '#e999e6', -.6);
     } else if (a.type === 'keeper' || a.type === 'lens' || a.type === 'memory') {
       const lit = save.flags[a.key] || save.memories.includes(a.id),
         col = lit ? '#fff4a9' : '#ffb366';
@@ -349,59 +444,6 @@ DB.painting = (() => {
           line(-18, 0, 38, -6, a.id.startsWith('eye') ? '#ef778d' : '#ffcb7a', 5);
         }
       }
-    } else if (a.type === 'bot') {
-      const col = a.friendly ? '#97f6d3' : '#ff9964';
-      for (const j of [-1, 1]) {
-        line(0, 0, j * 31, 7, '#594338', 7);
-        line(j * 31, 7, j * 34, -6, '#c5895d', 4);
-      }
-      oval(0, 1, 24, 19, '#433c36', 0, '#e3a76c', 3);
-      DB.brush.body(c,a,24,19,'#a67550','#ffcc87');
-      oval(0, -2, 18, 10, '#121923');
-      oval(0, -2, 10, 4, col);
-      shine(0, 0, 60, col);
-      for (let i = -1; i <= 1; i++) line(i * 7, 19, i * 7, 23 + Math.sin(t * 9) * 3, col, 2);
-    } else if (a.type === 'wisp') {
-      if (a.aim) {
-        line(0, 0, a.aim.x * 320, a.aim.y * 320, '#fe709881', 2);
-        shine(0, 0, 100, '#fe335b', .8);
-      }
-      if (a.boss) c.scale(1.65, 1.65);
-      c.rotate(Math.sin(t) * .34);
-      for (let k = 0; k < 12; k++) {
-        c.rotate(tau / 12);
-        c.strokeStyle = k % 2 ? '#281632' : '#411e3e';
-        c.lineWidth = 5;
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.bezierCurveTo(8, 27, -13, 29, Math.cos(t * 3 + k) * 16, 37 + Math.sin(k + t * 2) * 13);
-        c.stroke();
-      }
-      oval(0, 0, 22, 24, a.hurt > 0 ? '#fff7cb' : '#130f21', 0, '#ab547e', 2);
-      DB.brush.body(c,a,22,24,'#762e62','#da729b');
-      oval(0, 0, 12, 5, '#ffc2ad');
-      oval(0, 0, 3, 6, '#441827');
-      for (let n = 0; n < a.hp; n++) oval((n - (a.hp - 1) / 2) * 5, 13, 1, 2, '#ed6d96');
-    } else {
-      const passive = a.type === 'grazer',
-        taint = a.type === 'tainted' && a.exposed <= 0;
-      for (let k = -2; k <= 2; k++) line(k * 7, 5, k * 10 + Math.sin(t * 10 + k) * 4, 19, '#201924', 4);
-      oval(0, 0, 23, 16, passive ? '#478983' : taint ? '#471d4f' : '#903e33', 0, taint ? '#ff7acd' : '#edb476', 1.5);
-      for (let k = -2; k <= 2; k++) leaf(6 * k, -5, passive ? 15 : 24, k * .43, passive ? '#9adabc' : taint ? '#be498f' : '#fdac65');
-      DB.brush.body(c,a,23,16,passive ? '#316059' : taint ? '#7e3667' : '#ca7045',passive ? '#aff5cf' : taint ? '#e596ec' : '#ffc680');
-      if (!passive) for (let k=0;k<a.hp;k++) oval(k*7-3,13,2,1.5,'#fff2bf');
-      oval(0, 3, 15, 7, '#291f2b');
-      for (const j of [-1, 1]) oval(j * 6, 2, 2, 3, '#fff4c0');
-      if (taint) oval(0, 0, 32, 27, '#45205a45', 0, '#ff9dd8', 2);
-      if (a.exposed > 0) {
-        shine(0, 0, 60, '#ffd994');
-        c.strokeStyle = '#ffe791';
-        c.lineWidth = 2;
-        c.beginPath();
-        c.arc(0,0,29,-tau/4,tau*(a.exposed/6-.25));
-        c.stroke();
-      }
-      if (a.hurt > .12) oval(0,0,24,16,'#fff3cf9a');
     }
     c.restore();
   }
@@ -426,7 +468,10 @@ DB.painting = (() => {
         c.restore();
       }
       for (const d of r.doors) door(d);
-      for (const a of actors) actor(a);
+      for (const a of actors) {
+        const screen=DB.render.toScreen(a);
+        if (a.boss || (screen.x>-210 && screen.x<innerWidth+210 && screen.y>-210 && screen.y<innerHeight+210)) actor(a);
+      }
     }
     if (DB.editor.active) return;
     for (const b of exp.state.bolts) {
@@ -455,9 +500,7 @@ DB.painting = (() => {
       c.save();
       c.translate(beam.x, beam.y);
       c.rotate(Math.atan2(beam.d.y, beam.d.x));
-      if (beam.charge < 1) {
-        for (let j = -5; j <= 5; j++) line(0, 0, 125 * (1 - beam.charge), j * 10 * (1 - beam.charge), '#fffbc14b', 2);
-      } else {
+      {
         for (const [w, col] of [[20, '#ffd47748'], [10, '#ffdf85cc'], [4, '#ffffdd']]) line(0, 0, beam.len, 0, col, w);
         shine(beam.len, 0, 110, '#ffdb67');
         if (beam.spin) oval(0, 0, 82, 82, '#ffff9c27', 0, '#fffab4', 3);
@@ -485,7 +528,9 @@ DB.painting = (() => {
     c.save();
     c.translate(cam.x * -.14, 0);
     for (let x = 40; x < r.width * 1.3; x += 216) {
-      const y = r.floor + 88 + rnd(x) * 70;
+      const y = r.floor + 112 + rnd(x) * 66;
+      relic(r.art===2?5:3,x,y+22,232,105,.86);
+
       for (let j = -5; j < 6; j++) leaf(x + j * 5, y, 41 + rnd(x + j) * 68, j * .25, '#050e17da');
     }
     c.restore();
@@ -517,6 +562,7 @@ DB.painting = (() => {
     } = exp.state;
     if (exp.active()) {
       const r = DB.world.definition;
+      shadow(cam,w,h,r);
       const dark = DB.clamp(r.shade + .085 * Math.sin(cam.x * .005) - .07, .04, .68);
       c.fillStyle = 'rgba(5,8,21,' + dark + ')';
       c.fillRect(0, 0, w, h);

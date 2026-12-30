@@ -9,7 +9,7 @@ DB.input = (() => {
     light = null,
     skill = 'launch',
     tetherMode = 'grapple',
-    lightMode = 'pulse',
+    pendingLight = null,
     lastSwipe = -Infinity,
     lastTap = -Infinity,
     blast = false,
@@ -28,7 +28,7 @@ DB.input = (() => {
     DB.diagnostics.record('input:' + action, data);
   }
   function cancel() {
-    gesture = light = null;
+    gesture = light = pendingLight = null;
     lastSwipe = lastTap = -Infinity;
     blast = false;
     pointers.clear();
@@ -38,22 +38,41 @@ DB.input = (() => {
   }
   const fine = matchMedia('(pointer: fine)');
   let desktop = fine.matches && !navigator.maxTouchPoints;
-  const limits = { band: 40, arm: 18, travel: 14, lightArm: 40, lightReturn: 12 };
+  const limits = { band: 40, arm: 18, travel: 14 };
   function zoneAt(pt, b = zones().blob) {
     if (DB.expedition.squeezed) return 'off';
     if (DB.world.player.mode?.id === 'tether') return 'release';
     const d = dist(pt,b);
-    return d <= b.r ? 'blob' : d < b.r + limits.band && DB.enabled('tether') ? 'tether' : 'off';
+    return d <= b.r ? 'blob' : d < b.outer && DB.enabled('tether') ? 'tether' : 'off';
   }
   function zones() {
     const p = DB.world.player,
       b = DB.render.toScreen(p);
-    return {
-      blob: {
-        ...b,
-        r: Math.max(27, p.r * DB.render.camera.scale + 10)
-      }
-    };
+    const core = Math.max(27,p.r * DB.render.camera.scale + 10);
+    const extent = core + limits.band;
+    const ratio = DB.clamp(.32 * Math.min(innerWidth, innerHeight) / extent, 1, 2);
+    return {blob:{...b, r:core*ratio, outer:extent*ratio}};
+  }
+  function aimLight(p, time) {
+    const b = zones().blob;
+    const moved = travel(p) >= DB.value('input.drag');
+    if (!p.kind) {
+      if (time-p.t >= DB.combat.light.holdMs) p.kind = 'focus';
+      else if (moved) p.kind = 'pulse';
+    }
+    if (moved && !p.keyboard) p.dir = DB.geometry.unit(p.x-p.sx,p.y-p.sy);
+    else if (!p.dir || p.keyboard) {
+      p.dir = dist(b,p) > 2 ? DB.geometry.unit(p.x-b.x,p.y-b.y) : {x:DB.world.player.facing||1,y:0};
+    }
+    return {mode:p.kind, d:p.dir};
+  }
+  function finishLight(p, time) {
+    const a = aimLight(p,time);
+    if (!p.kind && p.chord && !p.chord.consumed && p.chord.peak < DB.value('input.drag')) {
+      p.chord.consumed = true;
+      blast = true;
+    } else if (!p.sent || !p.kind) pendingLight = {mode:p.kind || 'pulse', d:a.d};
+    light = null;
   }
   function down(e) {
     if (blocked() || ![0, 2].includes(e.button)) return;
@@ -64,7 +83,7 @@ DB.input = (() => {
       y: e.clientY,
       sx: e.clientX,
       sy: e.clientY,
-      t: performance.now(),
+      t: e.timeStamp,
       peak: 0,
       armed: false,
       aimMode: DB.value('input.aimMode')
@@ -92,7 +111,8 @@ DB.input = (() => {
       if (light || DB.expedition.squeezed) return;
       light = p;
       p.zone = 'light';
-      p.mouse = e.button === 2;
+      if (gesture && e.pointerType === 'touch' && p.t-gesture.t < 95) p.chord = gesture;
+      aimLight(p,p.t);
       if (gesture) gesture.paired = true;
       return;
     }
@@ -107,13 +127,7 @@ DB.input = (() => {
     p.y = e.clientY;
     p.peak = Math.max(p.peak, travel(p));
     if (p === light) {
-      if (travel(p) > limits.lightArm) p.armed = true;
-      if (p.armed && travel(p) < limits.lightReturn) {
-        lightMode = lightMode === 'pulse' ? 'focus' : 'pulse';
-        p.armed = false;
-        p.returned = true;
-      }
-      if (travel(p) > 18) p.returned = false;
+      aimLight(p,e.timeStamp);
     } else if (p === gesture && ['blob', 'tether'].includes(p.zone)) {
       const b = zones().blob,
         d = dist(b, p);
@@ -133,6 +147,7 @@ DB.input = (() => {
       y: e.clientY
     };
     const p = pointers.get(e.pointerId);
+    if (light?.keyboard) {Object.assign(light,mouse); aimLight(light,e.timeStamp);}
     if (!p) return;
     track(p, e);
     if (DB.editor.active && p.zone !== 'corner') DB.editor.move(e, pointers);
@@ -142,15 +157,15 @@ DB.input = (() => {
     if (!p) return;
     track(p, e);
     pointers.delete(p.id);
-    const t = performance.now(),
+    const t = e.timeStamp,
       elapsed = t - p.t,
       dx = p.x - p.sx,
       dy = p.y - p.sy,
       d = travel(p),
       tap = p.peak < DB.value('input.drag');
     if (p === light) {
-      if (tap && elapsed < 280 && !p.returned && !DB.expedition.squeezed) blast = true;
-      light = null;
+      if (!DB.expedition.squeezed) finishLight(p,e.timeStamp);
+      else light = null;
       return;
     }
     if (p.zone === 'corner') {
@@ -261,7 +276,10 @@ DB.input = (() => {
     });
     if (k === 'e') command(p.mode?.id === 'tether' ? 'tap' : 'interact');
     if (k === 'q') skill = skill === 'launch' ? 'spin' : 'launch';
-    if (k === 'r') lightMode = lightMode === 'pulse' ? 'focus' : 'pulse';
+    if (k === 'f' && !light) {
+      light = {...mouse, sx:mouse.x, sy:mouse.y, t:e.timeStamp, keyboard:true, zone:'light'};
+      aimLight(light,e.timeStamp);
+    }
     if (k === 'x') blast = true;
     if (k === 'shift') command('burst', {
       sign: keys.has('a') || keys.has('arrowleft') ? -1 : keys.has('d') || keys.has('arrowright') ? 1 : p.facing
@@ -276,7 +294,11 @@ DB.input = (() => {
       tetherMode: k === 't' ? 'rope' : 'grapple'
     });
   });
-  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('keyup', e => {
+    const k = e.key.toLowerCase();
+    keys.delete(k);
+    if (k === 'f' && light?.keyboard) finishLight(light,e.timeStamp);
+  });
   function frame() {
     const p = gesture,
       t = performance.now(),
@@ -306,16 +328,15 @@ DB.input = (() => {
     }
     x += Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a'));
     y += Number(keys.has('arrowdown') || keys.has('s')) - Number(keys.has('arrowup') || keys.has('w'));
-    if (light && !light.returned && travel(light) > v) aim = {
-      mode: lightMode,
-      d: DB.geometry.unit(light.x - light.sx, light.y - light.sy)
-    };
-    if (keys.has('f')) {
-      const b = zones().blob;
-      aim = {
-        mode: lightMode,
-        d: DB.geometry.unit(mouse.x - b.x, mouse.y - b.y)
-      };
+    if (pendingLight) {
+      aim = pendingLight;
+      pendingLight = null;
+    } else if (light) {
+      const candidate = aimLight(light,t);
+      if (candidate.mode) {
+        aim = candidate;
+        light.sent = true;
+      }
     }
     const result = {
       x: DB.clamp(x, -1, 1),
@@ -335,7 +356,7 @@ DB.input = (() => {
     zones, zoneAt, limits,
     get guide() { return {desktop, mouse, light, keys}; },
     blockLight() {
-      light = null;
+      light = pendingLight = null;
       blast = false;
       keys.delete('f');
       if (gesture) gesture.consumed = true;
@@ -352,9 +373,6 @@ DB.input = (() => {
     },
     get tetherMode() {
       return tetherMode;
-    },
-    get lightMode() {
-      return lightMode;
     }
   };
 })();
