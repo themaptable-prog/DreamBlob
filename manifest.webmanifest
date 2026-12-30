@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "Dream Blob · The Wreck",
+  "short_name": "Dream Blob",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#091826",
+  "background_color": "#091826",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

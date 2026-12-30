@@ -38,6 +38,9 @@ DB.surfacePaths = (() => {
       x: b.x - a.x,
       y: b.y - a.y
     }, direction) > 0 ? b : a;
+    // Tessellated curves have many internal vertices that are not gaps.
+    const nextEdge = (edge + (end === b ? 1 : -1) + contour.points.length) % contour.points.length;
+    if (G.dot(contour.normals[edge], contour.normals[nextEdge]) > .75) return false;
     const remaining = G.dot({
       x: end.x - support.point.x,
       y: end.y - support.point.y
@@ -246,7 +249,7 @@ DB.surfacePaths = (() => {
     };
     state.surfaceId = hit.item.id;
     const tx = tangent(state.normal),
-      sense = Math.sign(G.dot(state.direction, tx)) || state.travelSense || state.sense;
+      sense = state.travelSense || state.sense;
     state.direction = {
       x: tx.x * sense,
       y: tx.y * sense

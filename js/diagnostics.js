@@ -56,6 +56,7 @@ DB.diagnostics = (() => {
       editor: DB.editor?.state(),
       authoredLevel: DB.clone(DB.world?.definition || null),
       runtime: DB.world?.snapshot(),
+      expedition: DB.expedition?.active() ? DB.clone(DB.expedition.state) : undefined,
       issues: DB.clone(issues),
       trace: DB.clone(ring)
     };

@@ -500,3 +500,16 @@ dialog::backdrop {
   #level-hint {left:10px;top:90px;max-width:76vw;font-size:9px;}
   #level-label {max-width:40vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 }
+body:not(.labels) :is(#hud,#playbar,#corner-hint,#toast,#level-hint){display:none}
+#map{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));border:none;background:#0a141d80;border-radius:50%;width:46px;height:46px;padding:9px;color:#d5e3d9dc;backdrop-filter:blur(5px)}
+.labels #map{top:auto;left:auto;right:15px;bottom:16px}
+#atlas{background:#08141eef;border:1px solid #706956;width:min(94vw,100vh,760px);border-radius:22px;padding:10px}
+#chart{display:block;width:100%;max-height:69dvh;object-fit:contain}
+#atlas nav{display:flex;gap:18px;justify-content:center;padding:8px}
+#atlas button{border-radius:50%;height:46px;width:46px;color:#b9e9d9;font-size:19px;border:1px solid #9fae9066}
+body{touch-action:none;overscroll-behavior:none;user-select:none}
+#dev,#inspector,#modal{touch-action:pan-y}
+
+.interrupted #map{background:#237261;box-shadow:0 0 0 4px #94dec477}
+.interrupted #map svg{display:none}
+.interrupted #map::after{content:'';display:block;margin:auto;width:0;height:0;border-left:15px solid #b7fae4;border-top:10px solid transparent;border-bottom:10px solid transparent}

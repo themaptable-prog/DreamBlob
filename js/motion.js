@@ -4,8 +4,9 @@ DB.motion = (() => {
   const G = DB.geometry;
   function aim(gesture) {
     const outward = (gesture.aimMode || DB.value('input.aimMode')) === 'outward';
-    const dx = (gesture.x - gesture.sx) * (outward ? 1 : -1);
-    const dy = (gesture.y - gesture.sy) * (outward ? 1 : -1);
+    const center = DB.render.toScreen(DB.world.player);
+    const dx = (gesture.x - center.x) * (outward ? 1 : -1);
+    const dy = (gesture.y - center.y) * (outward ? 1 : -1);
     return {
       direction: G.unit(dx, dy),
       distance: Math.hypot(dx, dy) / DB.render.camera.scale

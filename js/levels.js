@@ -314,7 +314,7 @@ DB.levels = (() => {
   }];
   const campaign = DB.grounds.campaign();
   return {
-    builtins: [...campaign, workshop],
+    builtins: [...DB.wreck.rooms, workshop, ...campaign],
     campaign,
     sandbox: workshop,
     blank

@@ -23,7 +23,7 @@ DB.world = (() => {
       jumps: 0,
       coyote: 0,
       mode: null,
-      floatUsed: false,
+      boostUsed: false,
       held: null,
       detach: 0,
       facing: 1,
@@ -169,7 +169,7 @@ DB.world = (() => {
     for (const body of [player, ...items.filter(i => i.kind === 'orb' && i.id !== player.held)]) {
       if (body === player && (body.manualDetach || body.detach > 0 || body.mode && !(body.mode.id === 'spin' && body.mode.sticky) || body.mode?.bridge || body.walkSurface?.bridge)) continue;
       const support = body.contacts?.find(c => body.mode?.surfaceId ? c.item.id === body.mode.surfaceId : c.normal.y < -.65 || body === player && body.adhesion);
-      if (support) riders.push({
+      if (support && (support.item.animation || support.item.motion)) riders.push({
         body,
         item: support.item,
         point: G.localPoint(support.item, support.point),
@@ -227,6 +227,10 @@ DB.world = (() => {
     DB.surfaceControl.before(p, dt);
     p.coyote = p.grounded ? DB.settings.get('jump.coyote')?.value || 0 : Math.max(0, p.coyote - dt);
     const input = DB.input.frame();
+    if (DB.expedition.squeeze(input, dt)) {
+      DB.expedition.tick(input, dt);
+      return;
+    }
     DB.mechanicsController.update(input, dt);
     integrate(p, dt, !p.mode?.noGravity && !p.adhesion);
     DB.mechanicsController.afterPhysics(input, dt);
@@ -235,7 +239,7 @@ DB.world = (() => {
     if (p.grounded) {
       p.manualDetach = false;
       p.jumps = 0;
-      p.floatUsed = false;
+      p.boostUsed = false;
     }
     for (const orb of items.filter(i => i.kind === 'orb')) {
       if (p.held === orb.id) {
@@ -255,6 +259,15 @@ DB.world = (() => {
         overlap = p.r + orb.r - distance;
       if (overlap > 0) {
         const normal = G.unit(dx, dy);
+        const block = orb.contacts.find(hit => hit.normal.x * normal.x > .75);
+        if (block && Math.abs(normal.x) > .75 && Math.abs(input.x) > .1 && input.x * normal.x < 0) {
+          p.y = orb.y - Math.sqrt(Math.max(0, (p.r + orb.r) ** 2 - dx * dx));
+          p.vy = Math.min(p.vy, -80);
+          p.walkSurface = null;
+          p.contacts = [];
+          p.grounded = false;
+          continue;
+        }
         p.x += normal.x * overlap;
         p.y += normal.y * overlap;
         orb.vx -= normal.x * overlap * 18;
@@ -296,6 +309,7 @@ DB.world = (() => {
       }
     }
     if (p.dead || p.y > definition.height + 250 || Math.abs(p.x) > definition.width + 500) respawn();
+    DB.expedition.tick(input, dt);
     DB.diagnostics.guard();
   }
   function predictShot(shot, duration = 2.5) {

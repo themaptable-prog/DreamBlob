@@ -3,7 +3,7 @@
 (() => {
   const owner = id => {
     const prefix = id.split('.')[0];
-    return ['jump', 'launch', 'spin', 'float', 'hover', 'tether', 'magnetism'].includes(prefix) ? prefix : prefix === 'throw' ? 'grab' : null;
+    return ['jump', 'launch', 'spin', 'booster', 'hover', 'tether'].includes(prefix) ? prefix : prefix === 'throw' ? 'grab' : null;
   };
   const n = (id, group, label, initial, min, max, step, extra = {}) => DB.setting({
     id,
@@ -34,7 +34,7 @@
   n('move.speed', 'Movement', 'Walk speed', 280, 40, 700, 10);
   n('move.accel', 'Movement', 'Acceleration', 1800, 100, 5000, 50);
   n('move.air', 'Movement', 'Air steering', 0.35, 0, 1, 0.05);
-  n('move.crawl', 'Movement', 'Crawl speed', 170, 20, 450, 5);
+  n('move.crawl', 'Movement', 'Crawl speed', 245, 20, 450, 5);
   b('move.sticky', 'Movement', 'Follow surface edges', true);
   n('move.gap', 'Movement', 'Maximum surface gap', 64, 0, 150, 2);
   b('move.wall', 'Movement', 'Wall crawl', true);
@@ -47,20 +47,20 @@
   n('spin.speed', 'Spin', 'Burst speed', 640, 100, 1400, 20);
   n('spin.duration', 'Spin', 'Duration (seconds)', 1.2, 0.2, 4, 0.1);
   n('spin.strength', 'Spin', 'Strength', 1, 1, 3, 1);
-  n('float.duration', 'Float', 'Duration (seconds)', 3, 0.5, 12, 0.25);
-  n('float.speed', 'Float', 'Steer speed', 230, 50, 600, 10);
+  n('booster.duration', 'Booster', 'Burn time', 1.2, .2, 3, .1);
+  n('booster.thrust', 'Booster', 'Acceleration', 1150, 300, 2400, 25);
+  b('view.labels', 'View', 'Show text & gameplay diagnostics', false);
+  b('session.playground', 'Session', 'Start in developer playground', false);
   n('hover.duration', 'Hover', 'Duration (seconds)', 1.5, 0.2, 6, 0.1);
   n('tether.range', 'Tether', 'Cast range', 900, 100, 1800, 25);
   n('tether.pull', 'Tether', 'Grapple speed', 500, 100, 1200, 25);
-  n('magnetism.force', 'Magnetism', 'Field strength', 1000, 100, 3500, 50);
-  n('magnetism.range', 'Magnetism', 'Field radius', 360, 60, 700, 10);
   n('throw.speed', 'Grab & throw', 'Throw speed', 780, 100, 1600, 20);
   DB.setting({
     id: 'input.aimMode',
     group: 'Gestures',
     label: 'Blob aiming',
     type: 'select',
-    default: 'pull',
+    default: 'outward',
     options: [{
       value: 'pull',
       label: 'Pull back'
@@ -76,7 +76,7 @@
   n('input.ref', 'Gestures', 'Steering distance (px)', 105, 35, 240, 5);
   n('view.zoom', 'View', 'Game zoom', 1, 0.4, 2.2, 0.05);
   b('view.follow', 'View', 'Follow blob', true);
-  b('view.grid', 'View', 'Grid', true);
+  b('view.grid', 'View', 'Grid', false);
   b('debug.contacts', 'Diagnostics', 'Contact normals', false);
   b('debug.bounds', 'Diagnostics', 'Collision outlines', false);
   b('debug.velocity', 'Diagnostics', 'Velocity vector', false);

@@ -31,11 +31,19 @@ DB.render = (() => {
       return;
     }
     camera.scale = DB.value('view.zoom') * Math.min(1, Math.max(0.6, width / 1000));
+    if (DB.expedition.active()) camera.scale = DB.value('view.zoom') * Math.min(1.85, Math.max(.83, Math.min(width / 860, height / 500)));
     if (DB.value('view.follow')) {
       const p = DB.world.player,
         k = dt ? 1 - Math.exp(-7 * dt) : 1;
       camera.x += (p.x - camera.x) * k;
       camera.y += (p.y - camera.y) * k;
+      if (DB.expedition.active()) {
+        const w = width / camera.scale / 2,
+          h = height / camera.scale / 2,
+          r = DB.world.definition;
+        camera.x = DB.clamp(camera.x, Math.min(w - 24, r.width / 2), Math.max(r.width - w + 24, r.width / 2));
+        camera.y = DB.clamp(camera.y, Math.min(h, r.height / 2), Math.max(r.height - h, r.height / 2));
+      }
     }
   }
   const toScreen = p => ({
@@ -72,6 +80,7 @@ DB.render = (() => {
     ctx.stroke();
   }
   function label(text, x, y, color = T.muted, size = 11) {
+    if (!DB.editor.active && !DB.value('view.labels')) return;
     ctx.fillStyle = color;
     ctx.font = size + 'px ui-monospace,monospace';
     ctx.fillText(text, x, y);
@@ -220,7 +229,7 @@ DB.render = (() => {
     const splash = splashProgress >= 0 && splashProgress < 1 ? Math.pow(1 - splashProgress, 2) : 0;
     const red = slamming || splash > 0.05;
     ctx.shadowColor = red ? '#ff6276' : spin ? '#b3a1ed' : T.mint;
-    ctx.shadowBlur = red || spin ? 22 : 12;
+    ctx.shadowBlur = 0;
     const gradient = ctx.createRadialGradient(-p.r * .3, -p.r * .4, 2, 0, 0, p.r);
     gradient.addColorStop(0, red ? '#ffb8ac' : '#bcffe7');
     gradient.addColorStop(1, red ? '#e94361' : spin ? '#b3a1ed' : '#5db99f');
@@ -248,8 +257,13 @@ DB.render = (() => {
         ctx.rotate(-angle);
       }
     }
+    if (DB.expedition.squeezed) {
+      sx = 1.73;
+      sy = 9 / p.r;
+    }
     ctx.scale(sx, sy);
     circle(0, 0, p.r, gradient);
+    DB.painting.skin(ctx, p);
     ctx.shadowBlur = 0;
     if (spin) {
       ctx.rotate(t * 15);
@@ -275,7 +289,7 @@ DB.render = (() => {
       eye(p.r * 0.27 + p.facing * p.r * 0.1);
     }
     ctx.restore();
-    if (p.mode && ['float', 'hover'].includes(p.mode.id)) {
+    if (p.mode && ['booster', 'hover'].includes(p.mode.id)) {
       circle(p.x, p.y, p.r + 8 + Math.sin(t * 4) * 2, null, '#85b8f677');
     }
     if (DB.value('debug.contacts')) for (const c of p.contacts) line(c.point, {
@@ -289,7 +303,6 @@ DB.render = (() => {
   }
   function overlays() {
     const p = DB.world.player,
-      z = DB.input.zones(),
       gesture = DB.input.gesture;
     if (!DB.editor.active) {
       const carried = DB.carry.held(p);
@@ -304,28 +317,7 @@ DB.render = (() => {
         ctx.restore();
         label(carried ? 'GRABBED' : 'HOLD BLOB TO GRAB', object.x + 12, object.y - target.w / 2 * camera.scale - 10, carried ? T.mint : T.blue, 9);
       }
-      if (gesture?.zone === 'blob' && !gesture.held && !carried && DB.enabled('grab') && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) <= DB.carry.holdSlop()) {
-        const progress = DB.clamp((performance.now() - gesture.t) / DB.value('input.hold'), 0, 1);
-        const center = toScreen(p);
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(center.x, center.y, p.r * camera.scale + 7, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
-        ctx.strokeStyle = target ? T.blue : T.muted;
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.restore();
-        if (progress > 0.25) label(target ? 'HOLD TO GRAB' : 'NO ORB IN REACH', center.x + 18, center.y + 38, target ? T.blue : T.muted, 9);
-      }
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (const [id, text, color] of [['tether', '›', T.blue], ['magnetism', '◉', T.pink]]) {
-        if (!DB.settings.get('ability.' + id)?.value) continue;
-        circle(z[id].x, z[id].y, 16, '#111b28d9', color + '66');
-        label(id === 'tether' && p.mode?.id === 'tether' ? '×' : text, z[id].x, z[id].y + 1, color, id === 'tether' ? 27 : 16);
-      }
-      ctx.restore();
-      if (gesture && !gesture.slamHandled && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
+      if (gesture && !gesture.inside && !DB.expedition.squeezed && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
         const center = toScreen(p);
         line(center, {
           x: gesture.x,
@@ -365,20 +357,12 @@ DB.render = (() => {
             y: center.y + dir.y * 250
           };
           ctx.save();
-          ctx.setLineDash([5, 4]);
+          ctx.setLineDash(DB.input.tetherMode === 'rope' ? [5, 4] : []);
           line(center, end, T.blue);
           ctx.restore();
           circle(end.x, end.y, 5, null, T.blue);
           label(DB.input.tetherMode.toUpperCase(), center.x + 20, center.y + 40, T.blue, 10);
         }
-      }
-      if (gesture?.zone === 'magnetism') {
-        const center = toScreen(p);
-        circle(center.x, center.y, DB.value('magnetism.range') * camera.scale, null, '#f28fae22');
-        line(z.magnetism, {
-          x: gesture.x,
-          y: gesture.y
-        }, T.pink);
       }
     }
   }
@@ -447,6 +431,7 @@ DB.render = (() => {
     updateCamera(dt);
     ctx.fillStyle = DB.world.definition.background || T.bg;
     ctx.fillRect(0, 0, width, height);
+    DB.painting.back(ctx, camera, width, height);
     ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.scale(camera.scale, camera.scale);
@@ -471,7 +456,7 @@ DB.render = (() => {
           y: bound.maxY
         });
       if (max.x < 0 || min.x > width || max.y < 0 || min.y > height) continue;
-      item(i);
+      if (!DB.painting.item(ctx, i)) item(i);
       if (DB.value('debug.bounds')) {
         path(G.points(i));
         ctx.strokeStyle = T.pink;
@@ -496,6 +481,7 @@ DB.render = (() => {
       ctx.stroke();
       ctx.restore();
     }
+    DB.painting.scene(ctx);
     blob();
     fx = fx.filter(f => f.life > 0);
     for (const f of fx) {
@@ -507,8 +493,10 @@ DB.render = (() => {
       circle(f.x, f.y, 2, f.color || T.gold);
     }
     ctx.globalAlpha = 1;
+    DB.painting.front(ctx, camera, width, height);
     if (DB.editor.active) editOverlay();
     ctx.restore();
+    DB.painting.veil(ctx, camera, width, height);
     overlays();
     const p = DB.world.player;
     document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : (p.mode?.id === 'spin' ? 'SPIN · ' + (p.mode.sticky ? 'STICKY' : 'FREE') : p.mode?.id.toUpperCase()) || (p.attachment ? 'ENGAGED' : p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.mode?.id === 'tether' ? 'tap anywhere to release' : p.held ? 'holding orb · drag blob to throw' : DB.input.skill);

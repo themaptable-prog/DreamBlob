@@ -12,6 +12,7 @@ DB.app = (() => {
     if (on) pauses.add(reason);else pauses.delete(reason);
     accumulator = 0;
     last = performance.now();
+    document.body.classList.toggle('interrupted', pauses.has('focus') || pauses.has('hidden'));
     document.getElementById('pause').textContent = pauses.size ? '▶' : 'Ⅱ';
   }
   function togglePause() {
@@ -74,7 +75,7 @@ DB.app = (() => {
   function help() {
     modal('Controls', body => {
       const intro = document.createElement('p');
-      intro.textContent = 'Drag away from the blob to walk or steer. Flick to jump. Drag from the blob to aim Launch or Spin. Swipe inward twice from the top-right corner to open this workshop.';
+      intro.textContent = 'Drag empty space to walk. Flick up to jump, sideways to burst, down to slap or slam. Tap the blob at arched doors, objects or machines. Walk into side exits. Use the folded map to see your route. Restore three petals by waking the seed keeper, lighting the lens and clearing the tainted guardian. Then descend from the three-petal gate.';
       body.append(intro);
       for (const m of DB.mechanics.all()) {
         const title = document.createElement('h3');
@@ -86,13 +87,15 @@ DB.app = (() => {
       const title = document.createElement('h3');
       title.textContent = 'Editor & keyboard';
       const text = document.createElement('p');
-      text.textContent = 'The editor is under Session. Empty-space drag pans; pinch or wheel zooms. Select an item to use its inspector and handles. Arrow keys steer, Space jumps, Escape pauses. Editor: Delete removes, Ctrl/Cmd+Z undoes, Shift+Z redoes.';
+      text.textContent = 'Arrows or A/D move, Space jumps. E interacts, Q changes Launch/Spin. G grapples, T uses rope. Right drag or hold F to shine toward the mouse. R swaps Pulse/Focus. X blasts. H hovers. M opens the map. Double-tap or swipe inward twice from the upper right for the workshop. Editor: pan, pinch or wheel to zoom, Delete to remove, Ctrl/Cmd+Z to undo.';
       body.append(title, text);
     });
   }
   function exportSession() {
+    DB.expedition.remember();
     DB.download(DB.world.envelope('session', {
       level: DB.world.authored(),
+      expedition: DB.expedition.active() ? DB.expedition.state.save : undefined,
       runtime: DB.world.snapshot(),
       settings: Object.fromEntries(DB.settings.all().map(s => [s.id, s.value]))
     }), 'Dream-Blob-session-v' + DB.meta.version + '.json');
@@ -106,6 +109,7 @@ DB.app = (() => {
       const level = data.level || data.authoredLevel;
       DB.world.validate(level);
       if (DB.editor.active) DB.editor.toggle();
+      if (data.expedition && data.type === 'dreamblob-session' && level.stage === 'drift') DB.expedition.loadProgress(data.expedition);
       DB.world.load(level);
       for (const [id, value] of Object.entries(data.settings || {})) {
         const s = DB.settings.get(id);
@@ -138,6 +142,34 @@ DB.app = (() => {
     }
   }
   const actions = [{
+    id: 'playground',
+    group: 'Session',
+    label: 'Developer playground',
+    run() {
+      DB.expedition.remember();
+      DB.course.start(DB.levels.sandbox);
+    }
+  }, {
+    id: 'stage',
+    group: 'Session',
+    label: 'Resume the wreck',
+    run() {
+      if (DB.editor.active) DB.editor.toggle();
+      closeDev();
+      DB.expedition.start();
+    }
+  }, {
+    id: 'fresh-wreck',
+    group: 'Session',
+    label: 'Restart the wreck from the beginning',
+    run() {
+      if (confirm('Clear this stage’s progress?')) {
+        if (DB.editor.active) DB.editor.toggle();
+        closeDev();
+        DB.expedition.fresh();
+      }
+    }
+  }, {
     id: 'edit',
     group: 'Session',
     label: () => DB.editor.active ? 'Return to play' : 'Open level editor',
@@ -267,6 +299,7 @@ DB.app = (() => {
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      DB.expedition.remember();
       DB.input.cancel();
       setPause('hidden', true);
     }
@@ -320,7 +353,8 @@ DB.app = (() => {
     document.title = DB.meta.name + ' v' + DB.meta.version;
     document.getElementById('version').textContent = 'v' + DB.meta.version;
     document.querySelectorAll('[data-version]').forEach(e => e.textContent = 'v' + DB.meta.version);
-    DB.world.load(DB.levels.builtins[0]);
+    if (DB.value('session.playground')) DB.world.load(DB.levels.sandbox);else DB.expedition.start();
+    DB.atlas.sync();
     DB.render.updateCamera();
     DB.devMenu.build();
     DB.events.on('world:loaded', () => {

@@ -85,8 +85,10 @@ DB.mechanicsController = (() => {
     const p = DB.world.player;
     if (p.held && !DB.enabled('grab')) DB.carry.drop('disabled');
     for (const command of input.commands) {
+      if (DB.expedition.movement(command)) continue;
+      if (command.action === 'interact') command.action = 'tap';
       if (command.action === 'throw') DB.carry.throwHeld(command.direction);else if (command.action === 'jump') jump(command.direction);else if (command.action === 'launch') start('launch', command);else if (command.action === 'spin') start('spin', command);else if (command.action === 'slam') start('slam', command);else if (command.action === 'tether') start('tether', command);else if (command.action === 'grab') start('grab');else if (command.action === 'hover' && !p.grounded && !p.mode) start('hover');else if (command.action === 'rise' && !p.grounded && !p.mode) {
-        if (!p.floatUsed) start('float');else start('hover');
+        start('booster', command);
       } else if (command.action === 'tap') {
         if (p.mode?.id === 'tether') {
           end('tap release');
@@ -145,21 +147,6 @@ DB.mechanicsController = (() => {
       }
     }
     if (input.x) p.facing = Math.sign(input.x);
-    if (input.magnet && DB.enabled('magnetism')) {
-      const max = DB.value('magnetism.range'),
-        force = DB.value('magnetism.force');
-      for (const orb of DB.world.items.filter(i => i.kind === 'orb' && i.id !== p.held)) {
-        const dx = p.x - orb.x,
-          dy = p.y - orb.y,
-          d = Math.hypot(dx, dy);
-        if (d > max || d < 1) continue;
-        const factor = (1 - d / max) * force * dt;
-        orb.vx += dx / d * factor * input.magnet.y;
-        orb.vy += dy / d * factor * input.magnet.y;
-        p.vx -= dx / d * factor * input.magnet.x * 0.4;
-        p.vy -= dy / d * factor * input.magnet.x * 0.4;
-      }
-    }
     if (DB.value('debug.trace') && DB.world.tick % 12 === 0) DB.diagnostics.record('motion', {
       x: p.x,
       y: p.y,
@@ -221,7 +208,7 @@ DB.mechanicsController = (() => {
     id: 'jump',
     label: 'Jump',
     instant: true,
-    help: 'Flick away from the blob, or press Space. Wall and ceiling contacts provide their own jump-off direction.'
+    help: 'Flick upward on empty space, or press Space. Wall and ceiling contacts provide their own jump-off direction.'
   });
   add({
     id: 'launch',
@@ -414,27 +401,34 @@ DB.mechanicsController = (() => {
       DB.diagnostics.record('slam:impact', impact);
     }
   });
+  for (const [id, label, help] of [['burst', 'Sideways burst', 'Flick horizontally on empty space or use Shift and a direction.'], ['slap', 'Slap', 'Swipe down on the ground or press S.'], ['squeeze', 'Squeeze', 'Steer into a low opening. While compressed you can only crawl or retreat.'], ['light', 'Light', 'Drag the second touch or right mouse to fire. Return to the touch origin to swap Pulse and Focus. Tap instead for Blast.']]) add({
+    id,
+    label,
+    help,
+    instant: true
+  });
   add({
-    id: 'float',
-    label: 'Float',
-    help: 'While airborne, drag upward and keep holding. Drag in any direction to steer. One float is available until the next floor landing.',
-    can: p => !p.floatUsed && !p.grounded,
-    enter(p) {
-      p.floatUsed = true;
-      p.vx *= 0.4;
-      p.vy = 0;
+    id: 'booster',
+    label: 'Booster',
+    help: 'In the air drag upward and hold, then steer thrust. B boosts toward the pointer.',
+    can: p => !p.boostUsed && !p.grounded,
+    enter(p, input) {
+      DB.surfaceControl.release(p, 'boost');
+      p.boostUsed = true;
       return {
-        noGravity: true,
-        remaining: DB.value('float.duration')
+        remaining: DB.value('booster.duration'),
+        d: input.direction,
+        noGravity: true
       };
     },
-    update(p, mode, input, dt) {
-      const k = Math.min(1, dt * 8);
-      p.vx += (input.x * DB.value('float.speed') - p.vx) * k;
-      p.vy += (input.y * DB.value('float.speed') - p.vy) * k;
+    update(p, m, i, dt) {
+      if (Math.hypot(i.x, i.y) > .25) m.d = G.unit(i.x, i.y);
+      const k = DB.value('booster.thrust') * dt;
+      p.vx += m.d.x * k;
+      p.vy += m.d.y * k;
     },
     afterPhysics(p) {
-      if (p.contacts.length) DB.mechanicsController.end('surface contact');
+      if (p.contacts.length) DB.mechanicsController.end('contact');
     }
   });
   add({
@@ -460,7 +454,7 @@ DB.mechanicsController = (() => {
   add({
     id: 'tether',
     label: 'Tether',
-    help: 'Drag the > icon toward a surface or anchor. Re-enter the blob to switch Grapple / Rope. While connected, tap anywhere or the × icon to release. Grapple releases automatically on arrival or if blocked.',
+    help: 'Drag from just outside the blob toward a surface or anchor. Return to the blob to switch Grapple / Rope. Release away to cast. Tap to disconnect. Grapple releases automatically on arrival or if blocked.',
     can(p, input) {
       const hit = DB.geometry.ray(p, input.direction, DB.world.items, DB.value('tether.range'), i => !i.broken && (i.kind === 'anchor' || i.kind === 'surface' && i.material !== 'hazard'));
       input.hit = hit;
@@ -554,16 +548,10 @@ DB.mechanicsController = (() => {
     }
   });
   add({
-    id: 'magnetism',
-    label: 'Magnetism',
-    instant: true,
-    help: 'Hold and drag the ◉ icon. Down attracts orbs, up repels; horizontal drag pulls the blob toward or away from the field.'
-  });
-  add({
     id: 'grab',
     label: 'Grab & throw',
     instant: true,
-    help: 'Hold the blob until the ring completes to grab the highlighted nearby orb. Drag from the blob and release to throw; tap off the blob to drop. Turning this switch off drops any held orb and disables both pickup and throwing.',
+    help: 'Tap the blob to grab the nearby orb. Drag from the blob to throw or tap again to drop. Turning this switch off drops any held orb and disables both pickup and throwing.',
     unavailable: 'Move closer to an orb to grab it',
     controls: [{
       id: 'grab.reach',
