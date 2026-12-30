@@ -87,7 +87,7 @@ DB.app = (() => {
       const title = document.createElement('h3');
       title.textContent = 'Editor & keyboard';
       const text = document.createElement('p');
-      text.textContent = 'Arrows or A/D move, Space jumps. E interacts, Q changes Launch/Spin. G grapples, T uses rope. Right drag or hold F to shine toward the mouse. R swaps Pulse/Focus. X blasts. H hovers. M opens the map. Double-tap or swipe inward twice from the upper right for the workshop. Editor: pan, pinch or wheel to zoom, Delete to remove, Ctrl/Cmd+Z to undo.';
+      text.textContent = 'Arrows or A/D move, Space jumps. E interacts, Q changes Launch/Spin. G grapples, T uses rope. Right drag or hold F to shine toward the mouse. R swaps Pulse/Focus. X blasts. H hovers. Shift bursts, S slaps or slams, B boosts. M opens the map. V toggles desktop guides. Gold tracks light reserves, coral tracks physical recovery. Double-tap or swipe inward twice from the upper right for the workshop. Editor: pan, pinch or wheel to zoom, Delete to remove, Ctrl/Cmd+Z to undo.';
       body.append(title, text);
     });
   }
@@ -298,12 +298,16 @@ DB.app = (() => {
     setPause('manual', false);
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
+    if (!document.hidden) {
+      setPause('hidden', false);
+      if (document.hasFocus()) setPause('focus', false);
+    } else {
       DB.expedition.remember();
       DB.input.cancel();
       setPause('hidden', true);
     }
   });
+  addEventListener('focus', () => setPause('focus', false));
   const api = {
     get paused() {
       return pauses.size > 0;
@@ -342,7 +346,7 @@ DB.app = (() => {
         }
         if (count >= 8) accumulator = 0;
       } else accumulator = 0;
-      DB.render.draw(now);
+      if (!pauses.has('error') && !pauses.has('context')) DB.render.draw(now);
       if (frameCount++ % 30 === 0 && devOpen) DB.devMenu.refresh();
     } catch (e) {
       DB.diagnostics.error('frame', e);

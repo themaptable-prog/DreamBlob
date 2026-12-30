@@ -18,11 +18,22 @@ DB.render = (() => {
   function resize() {
     width = innerWidth;
     height = innerHeight;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const phone = matchMedia('(pointer: coarse)').matches;
+    const dpr = Math.min(devicePixelRatio || 1, phone ? 1.6 : 2,
+      Math.sqrt((phone ? 1400000 : 5600000) / Math.max(1, width * height)));
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  canvas.addEventListener('contextlost', () => {
+    DB.input.cancel();
+    DB.app.setPause('context', true);
+    DB.diagnostics.record('canvas:lost');
+  });
+  canvas.addEventListener('contextrestored', () => {
+    resize();
+    DB.app.setPause('context', false);
+  });
   addEventListener('resize', resize);
   resize();
   function updateCamera(dt = 0) {
@@ -227,7 +238,23 @@ DB.render = (() => {
     const slamming = p.mode?.id === 'slam';
     const splashProgress = p.splash ? (DB.world.time - p.splash.started) / p.splash.duration : 1;
     const splash = splashProgress >= 0 && splashProgress < 1 ? Math.pow(1 - splashProgress, 2) : 0;
-    const red = slamming || splash > 0.05;
+    const {flash:injury, invulnerable} = DB.expedition.state;
+    if (p.wounds && invulnerable > 0) {
+      ctx.save();
+      ctx.globalAlpha = .4 + Math.sin(invulnerable*20)*.28;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ff9883';
+      ctx.beginPath();
+      ctx.arc(0,0,p.r + 5,-Math.PI/2,Math.PI*(2*invulnerable/1.45-.5));
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (injury > 0) {
+      const hit = Math.min(1, injury / .4);
+      ctx.rotate(hit * .32 * Math.sin(hit * 15));
+      ctx.scale(1 - hit * .24, 1 + hit * .23);
+    }
+    const red = injury > .12 || slamming || splash > 0.05;
     ctx.shadowColor = red ? '#ff6276' : spin ? '#b3a1ed' : T.mint;
     ctx.shadowBlur = 0;
     const gradient = ctx.createRadialGradient(-p.r * .3, -p.r * .4, 2, 0, 0, p.r);
@@ -315,7 +342,7 @@ DB.render = (() => {
         if (carried) line(center, object, T.blue + '88', 1.5);
         circle(object.x, object.y, target.w / 2 * camera.scale + 6, null, carried ? T.mint : T.blue);
         ctx.restore();
-        label(carried ? 'GRABBED' : 'HOLD BLOB TO GRAB', object.x + 12, object.y - target.w / 2 * camera.scale - 10, carried ? T.mint : T.blue, 9);
+        label(carried ? 'GRABBED' : 'TAP BLOB TO GRAB', object.x + 12, object.y - target.w / 2 * camera.scale - 10, carried ? T.mint : T.blue, 9);
       }
       if (gesture && !gesture.inside && !DB.expedition.squeezed && ['blob', 'tether'].includes(gesture.zone) && Math.hypot(gesture.x - gesture.sx, gesture.y - gesture.sy) > DB.value('input.drag')) {
         const center = toScreen(p);
@@ -431,6 +458,7 @@ DB.render = (() => {
     updateCamera(dt);
     ctx.fillStyle = DB.world.definition.background || T.bg;
     ctx.fillRect(0, 0, width, height);
+    DB.brush.begin(camera, width, height, dt);
     DB.painting.back(ctx, camera, width, height);
     ctx.save();
     ctx.translate(width / 2, height / 2);
@@ -498,6 +526,7 @@ DB.render = (() => {
     ctx.restore();
     DB.painting.veil(ctx, camera, width, height);
     overlays();
+    DB.guide.draw(ctx, width, height);
     const p = DB.world.player;
     document.getElementById('status').textContent = (DB.editor.active ? 'EDIT' : DB.app.paused ? 'PAUSED' : (p.mode?.id === 'spin' ? 'SPIN · ' + (p.mode.sticky ? 'STICKY' : 'FREE') : p.mode?.id.toUpperCase()) || (p.attachment ? 'ENGAGED' : p.adhesion ? 'CRAWL' : p.grounded ? 'GROUND' : 'AIR')) + ' · ' + Math.max(0, (DB.settings.get('jump.budget')?.value || 0) - p.jumps) + ' jumps · ' + (p.mode?.id === 'tether' ? 'tap anywhere to release' : p.held ? 'holding orb · drag blob to throw' : DB.input.skill);
     if (DB.app.paused && !DB.app.devOpen && !DB.editor.active && !document.getElementById('modal').open) {
@@ -550,6 +579,6 @@ DB.render = (() => {
     updateCamera,
     toScreen,
     toWorld,
-    draw
+    resize, draw
   };
 })();

@@ -31,7 +31,21 @@ DB.diagnostics = (() => {
     const banner = document.getElementById('boot-error');
     if (banner) {
       banner.hidden = false;
-      banner.textContent = issue.message + '\nDev → Diagnostics → Export bug report';
+      banner.textContent = issue.message + '\n';
+      const retry = document.createElement('button');
+      retry.textContent = 'Restart room';
+      retry.onclick = () => {
+        DB.input.cancel();
+        DB.world.respawn();
+        DB.render.resize();
+        reported = false;
+        banner.hidden = true;
+        DB.app.setPause('error', false);
+      };
+      const save = document.createElement('button');
+      save.textContent = 'Export bug report';
+      save.onclick = report;
+      banner.append(retry, save);
     }
     DB.events.emit('diagnostics:changed');
   }
@@ -51,6 +65,7 @@ DB.diagnostics = (() => {
         protocol: location.protocol
       },
       mode: DB.app?.mode(),
+      combat: DB.combat?.meter(),
       settings: Object.fromEntries(DB.settings.all().map(s => [s.id, s.value])),
       activeMechanics: DB.mechanics.all().map(m => m.id),
       editor: DB.editor?.state(),

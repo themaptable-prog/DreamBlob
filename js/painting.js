@@ -186,6 +186,7 @@ DB.painting = (() => {
     }
     if (i.material === 'bounce') for (let j = 10; j < w; j += 22) oval(j, 5, 12, 8, '#ff8584');
     if (i.motion) for (let j = 12; j < w; j += 27) oval(j, 14, 5, 3, '#fedb8a');
+    DB.brush.deck(c,b,colors,ceiling);
     c.restore();
     c.save();
     c.lineJoin = 'round';
@@ -289,6 +290,19 @@ DB.painting = (() => {
       t = clock + a.home * .1;
     c.save();
     c.translate(a.x, a.y);
+    if (a.wind > 0) {
+      if (a.type === 'bot') oval(0,0,88,88,'#ff692815',0,'#ff9954',2);
+      else {
+        const x = a.dir*(a.type === 'tainted' ? 151 : 93);
+        line(0,5,x,5,'#ff74476b',6);
+        for (const y of [-1,1]) line(x,5,x-a.dir*10,5+8*y,'#ff9864',2);
+      }
+      c.scale(1.19,.8);
+    } else if (a.hurt > 0) {
+      const amount = a.hurt/.33;
+      c.rotate(-amount*a.recoil*.35);
+      c.scale(1-amount*.28,1+amount*.22);
+    } else if (a.rush > 0) c.scale(1.24,.87);
     if (['keeper', 'memory', 'bot'].includes(a.type) && Math.hypot(a.x - DB.world.player.x, a.y - DB.world.player.y) < 90) {
       oval(0, 0, 40 + Math.sin(clock * 5) * 3, 40 + Math.sin(clock * 5) * 3, null, 0, '#fff7a787', 1.5);
     }
@@ -342,6 +356,7 @@ DB.painting = (() => {
         line(j * 31, 7, j * 34, -6, '#c5895d', 4);
       }
       oval(0, 1, 24, 19, '#433c36', 0, '#e3a76c', 3);
+      DB.brush.body(c,a,24,19,'#a67550','#ffcc87');
       oval(0, -2, 18, 10, '#121923');
       oval(0, -2, 10, 4, col);
       shine(0, 0, 60, col);
@@ -363,6 +378,7 @@ DB.painting = (() => {
         c.stroke();
       }
       oval(0, 0, 22, 24, a.hurt > 0 ? '#fff7cb' : '#130f21', 0, '#ab547e', 2);
+      DB.brush.body(c,a,22,24,'#762e62','#da729b');
       oval(0, 0, 12, 5, '#ffc2ad');
       oval(0, 0, 3, 6, '#441827');
       for (let n = 0; n < a.hp; n++) oval((n - (a.hp - 1) / 2) * 5, 13, 1, 2, '#ed6d96');
@@ -372,10 +388,20 @@ DB.painting = (() => {
       for (let k = -2; k <= 2; k++) line(k * 7, 5, k * 10 + Math.sin(t * 10 + k) * 4, 19, '#201924', 4);
       oval(0, 0, 23, 16, passive ? '#478983' : taint ? '#471d4f' : '#903e33', 0, taint ? '#ff7acd' : '#edb476', 1.5);
       for (let k = -2; k <= 2; k++) leaf(6 * k, -5, passive ? 15 : 24, k * .43, passive ? '#9adabc' : taint ? '#be498f' : '#fdac65');
+      DB.brush.body(c,a,23,16,passive ? '#316059' : taint ? '#7e3667' : '#ca7045',passive ? '#aff5cf' : taint ? '#e596ec' : '#ffc680');
+      if (!passive) for (let k=0;k<a.hp;k++) oval(k*7-3,13,2,1.5,'#fff2bf');
       oval(0, 3, 15, 7, '#291f2b');
       for (const j of [-1, 1]) oval(j * 6, 2, 2, 3, '#fff4c0');
       if (taint) oval(0, 0, 32, 27, '#45205a45', 0, '#ff9dd8', 2);
-      if (a.exposed > 0) shine(0, 0, 60, '#ffd994');
+      if (a.exposed > 0) {
+        shine(0, 0, 60, '#ffd994');
+        c.strokeStyle = '#ffe791';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(0,0,29,-tau/4,tau*(a.exposed/6-.25));
+        c.stroke();
+      }
+      if (a.hurt > .12) oval(0,0,24,16,'#fff3cf9a');
     }
     c.restore();
   }
@@ -387,7 +413,7 @@ DB.painting = (() => {
       rings,
       beam,
       clock,
-      lights
+      sparks
     } = exp.state;
     if (exp.active()) {
       const r = DB.world.definition;
@@ -407,10 +433,12 @@ DB.painting = (() => {
       shine(b.x, b.y, 52, '#f65b92');
       oval(b.x, b.y, 10, 8, '#3a1438', clock * 5, '#ff94bf', 2);
     }
-    for (const l of lights) {
-      shine(l.x, l.y, l.r, '#ffeaa2', Math.min(1, l.life) * .66);
-      oval(l.x, l.y, 5, 5, '#fff7bd');
+    c.save();
+    for (const f of sparks) {
+      c.globalAlpha = 1-f.age/.39;
+      line(f.x,f.y,f.x-f.vx*.05,f.y-f.vy*.05,f.color,3.4);
     }
+    c.restore();
     for (const s of shots) {
       shine(s.x, s.y, 54, '#ffca75');
       oval(s.x, s.y, 13, 6, '#fffbd3', Math.atan2(s.d.y, s.d.x));
@@ -498,7 +526,8 @@ DB.painting = (() => {
       c.fillStyle = g;
       c.fillRect(0, 0, w, h);
     }
-    for (const l of [...lights, ...shots, ...(beam ? [beam] : [])]) {
+    DB.brush.lightField(c,w,h,lights,cam.scale);
+    for (const l of [...shots, ...(beam ? [beam] : [])]) {
       const s = DB.render.toScreen(l);
       shine(s.x, s.y, (l.r || 90) * cam.scale, '#ffdb8d', Math.min(.28, (l.life ?? 1) * .28));
     }

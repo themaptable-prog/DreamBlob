@@ -23,16 +23,14 @@ DB.expedition = (() => {
     beam = null,
     fade = 0,
     clock = 0,
-    fire = 0,
-    blast = 0,
+    sparks = [],
     grip = null,
     focus = 0,
     transition = null,
     locked = null,
     flash = 0,
     entry = null,
-    invulnerable = 0,
-    burst = 0;
+    invulnerable = 0;
   const level = () => DB.world.definition,
     player = () => DB.world.player;
   const active = () => level()?.stage === 'drift' && !!DB.wreck.get(level().id);
@@ -84,13 +82,28 @@ DB.expedition = (() => {
     age: 0,
     duration
   });
-  const glow = (a, r, life = 4) => lights.push({
-    x: a.x,
-    y: a.y,
-    r,
-    life,
-    total: life
-  });
+  function glow(a, r, life = 4) {
+    const old = life === 4.5 && lights.find(l => l.total === life && range(a,l) < 48);
+    if (old) {
+      old.life = life;
+      old.r = Math.min(315, old.r + 32);
+      return;
+    }
+    lights.push({x:a.x, y:a.y, r, life, total:life});
+  }
+  function scatter(a, color, count, sign = 0) {
+    for (let k = 0; k < count; k++) {
+      const angle = k * 2.4, speed = 65 + k * 9;
+      sparks.push({x:a.x, y:a.y, vx: Math.cos(angle)*speed + sign*70,
+        vy: Math.sin(angle)*speed - 70, age:0, color});
+    }
+    if (sparks.length > 80) sparks.splice(0, sparks.length - 80);
+  }
+  function stopFocus() {
+    if (focus) DB.combat.endFocus();
+    beam = null;
+    focus = 0;
+  }
   function reset() {
     shots = [];
     bolts = [];
@@ -101,7 +114,9 @@ DB.expedition = (() => {
     grip = null;
     locked = null;
     transition = null;
-    focus = fire = blast = clock = flash = burst = 0;
+    DB.combat.reset();
+    sparks = [];
+    focus = clock = flash = 0;
     invulnerable = 1;
     fade = .38;
     if (!active()) return;
@@ -110,8 +125,8 @@ DB.expedition = (() => {
       ...a,
       home: a.x,
       base: a.y,
-      hp: a.boss ? 8 : a.type === 'wisp' ? 3 : 1,
-      exposed: 0,
+      hp: a.boss ? 8 : a.type === 'wisp' ? 3 : ['crawler','tainted'].includes(a.type) ? 2 : 1,
+      exposed: 0, blocked: 0, recoil: 0, wind: 0, rush: 0,
       hurt: 0,
       wait: 0
     }));
@@ -226,20 +241,36 @@ DB.expedition = (() => {
     });
     write();
   }
-  function harm(a, kind) {
+  function harm(a, kind, strength = 1, origin = player()) {
     if (a.dead || a.hurt > 0) return;
     if (a.type === 'lens' && kind === 'light') {
       power('sun', a);
       return;
     }
     if (a.type === 'tainted' && kind === 'light') {
+      if (a.exposed <= 0) {
+        ring(a, 38, '#ffc488');
+        scatter(a, '#ffd594', 11);
+        a.wind = a.rush = 0;
+        a.wait = 1;
+      }
       a.exposed = 6;
-      ring(a, 34, '#ffc488');
       return;
     }
-    if (!(a.type === 'wisp' && kind === 'light' || (a.type === 'crawler' || a.type === 'tainted' && a.exposed > 0) && kind === 'impact')) return;
-    a.hp--;
-    a.hurt = .21;
+    if (!(a.type === 'wisp' && kind === 'light' || (a.type === 'crawler' || a.type === 'tainted' && a.exposed > 0) && kind === 'impact')) {
+      if (['wisp','tainted','bot','crawler'].includes(a.type) && a.blocked <= 0) {
+        a.blocked = .56;
+        ring(a, 32, '#a2bbdf', .18);
+        scatter(a, '#aec9eb', 4);
+      }
+      return;
+    }
+    a.hp -= strength;
+    a.hurt = .33;
+    a.wind = a.rush = 0;
+    if (!a.boss) a.wait = .7;
+    a.recoil = Math.sign(a.x-origin.x || 1);
+    scatter(a, kind === 'impact' ? '#ff9062' : '#ffeeb0', a.hp <= 0 ? 17 : 8, a.recoil);
     ring(a, 47, kind === 'impact' ? '#ff9988' : '#ffeabd');
     if (a.hp <= 0) {
       a.dead = true;
@@ -248,14 +279,14 @@ DB.expedition = (() => {
       write();
     }
   }
-  function area(a, r, kind) {
-    for (const enemy of actors) if (range(enemy, a) < r && visible(a, enemy)) harm(enemy, kind);
+  function area(a, r, kind, strength = 1) {
+    for (const enemy of actors) if (enemy !== a && range(enemy, a) < r && visible(a, enemy)) harm(enemy, kind, strength, a);
   }
   function explode(origin, combo = false) {
     const r = combo ? 285 : 190;
     ring(origin, r, '#fff3ba', .53);
     glow(origin, r * 1.45, .7);
-    area(origin, r, 'light');
+    area(origin, r, 'light', combo ? 3 : 2);
   }
   DB.events.on('slam:impact', impact => {
     const p = player();
@@ -263,18 +294,18 @@ DB.expedition = (() => {
       explode(p, true);
       p.sunfall = false;
     }
-    area(p, impact.radius, 'impact');
+    area(p, impact.radius, 'impact', 2);
   });
   function movement(command) {
     const p = player();
     if (command.action === 'interact') return context();
-    if (command.action === 'burst' && DB.enabled('burst') && burst <= 0) {
+    if (command.action === 'burst' && DB.enabled('burst')) {
       const n = p.contacts[0]?.normal || {
         x: 0,
         y: 0
       };
       const s = command.sign;
-      if (n.x * s < -.6) return true;
+      if (n.x * s < -.6 || !DB.combat.use('burst')) return true;
       DB.mechanicsController.end('burst');
       DB.surfaceControl.release(p, 'burst');
       p.detach = .19;
@@ -283,12 +314,12 @@ DB.expedition = (() => {
       p.grounded = false;
       p.vx = s * 690;
       p.vy = n.y * 235 - 50;
-      burst = .42;
       p.burstUntil = DB.world.time + .24;
       ring(p, 50, '#99dfdc');
       return true;
     }
     if (command.action === 'slap' && p.grounded && DB.enabled('slap')) {
+      if (!DB.combat.use('slap')) return true;
       ring(p, 98, '#ffa67f');
       area(p, 98, 'impact');
       p.splash = {
@@ -321,8 +352,7 @@ DB.expedition = (() => {
         p.burstUntil = 0;
         p.contacts = [];
         p.grounded = false;
-        beam = null;
-        focus = 0;
+        stopFocus();
         DB.input.blockLight();
       }
     }
@@ -349,23 +379,21 @@ DB.expedition = (() => {
       l = input.light;
     beam = null;
     if (grip || !DB.enabled('light')) {
-      focus = 0;
+      stopFocus();
       return;
     }
-    if (input.blast && blast <= 0) {
+    if (input.blast && DB.combat.use('blast')) {
       if (p.mode?.id === 'slam') p.sunfall = true;else {
         explode(p);
         bolts = bolts.filter(b => range(p, b) > 190);
       }
-      blast = .85;
-    }
-    if (!l) {
-      focus = 0;
+      stopFocus();
       return;
     }
+    if (!l) return stopFocus();
     if (l.mode === 'pulse') {
-      focus = 0;
-      if (fire <= 0) {
+      stopFocus();
+      if (DB.combat.use('pulse')) {
         shots.push({
           x: p.x,
           y: p.y,
@@ -373,11 +401,12 @@ DB.expedition = (() => {
           left: 540,
           wait: p.mode?.id === 'hover' ? .34 : 0
         });
-        fire = .25;
       }
     } else {
+      if (!focus && !DB.combat.use('focus')) return;
       focus += dt;
-      if (focus > 3.1) focus = 0;
+      DB.combat.drain(dt * 31);
+      if (focus >= 2.55 || DB.combat.empty) return stopFocus();
       const hit = G.ray(p, l.d, DB.world.shapes(), 690);
       beam = {
         x: p.x,
@@ -403,6 +432,11 @@ DB.expedition = (() => {
     const p = player();
     invulnerable = 1.45;
     flash = .4;
+    ring(p, 64, '#ff8184', .28);
+    scatter(p, '#acffdf', 13, Math.sign(p.x-source.x));
+    stopFocus();
+    p.burstUntil = 0;
+    p.stunnedUntil = DB.world.time + .16;
     p.wounds = (p.wounds || 0) + 1;
     DB.mechanicsController.end('hit');
     DB.surfaceControl.release(p, 'hit', true);
@@ -418,13 +452,18 @@ DB.expedition = (() => {
     const p = player();
     clock += dt;
     fade = Math.max(0, fade - dt);
-    fire -= dt;
-    blast -= dt;
-    burst -= dt;
+    DB.combat.tick(dt);
+    for (const f of sparks) {
+      f.age += dt;
+      f.x += f.vx*dt;
+      f.y += f.vy*dt;
+      f.vy += dt*530;
+    }
+    sparks = sparks.filter(f => f.age < .39);
     flash -= dt;
     invulnerable -= dt;
     if (p.mode?.id !== 'slam') p.sunfall = false;
-    light(input, dt);
+    if (!(p.stunnedUntil > DB.world.time)) light(input, dt);
     for (const s of shots) {
       if (s.wait > 0) {
         s.wait -= dt;
@@ -469,6 +508,8 @@ DB.expedition = (() => {
     }
     bolts = bolts.filter(b => b.life > 0);
     for (const a of [...actors]) {
+      if (a.dead) continue;
+      a.blocked -= dt;
       a.hurt -= dt;
       a.exposed -= dt;
       a.wait -= dt;
@@ -486,12 +527,51 @@ DB.expedition = (() => {
           continue;
         case 'crawler':
         case 'tainted':
-          a.x = a.home + Math.sin(phase * 1.45) * (a.id.startsWith('weave') ? 44 : 92);
-          if (near < 178 && visible(p, a)) a.x += DB.clamp(p.x - a.x, -48, 48) * .65;
+          {
+            const taint = a.type === 'tainted';
+            const limit = a.id.startsWith('weave') ? 46 : a.id.startsWith('seep') ? 72 : 146;
+            const sees = near < (taint ? 265 : 196) && visible(a,p);
+            const facing = Math.sign(p.x-a.x || 1);
+            let step = (a.home + Math.sin(phase)*limit*.54 - a.x)*1.6;
+            if (a.hurt > 0) step = a.recoil * 365 * a.hurt;
+            else if (a.exposed > 0) step = sees ? -facing*47 : step;
+            else if (a.wind > 0) {
+              step = 0;
+              a.wind -= dt;
+              if (a.wind <= 0) {
+                a.rush = taint ? .34 : .25;
+                a.wait = taint ? 2.15 : 1.55;
+              }
+            } else if (a.rush > 0) {
+              a.rush -= dt;
+              step = a.dir * (taint ? 470 : 372);
+            } else if (sees && a.wait <= 0) {
+              step = facing * 88;
+              if (near < (taint ? 190 : 126)) {
+                a.dir = facing;
+                a.wind = taint ? .57 : .36;
+              }
+            } else if (sees && a.wait > .65) step = -facing*64;
+            a.x = DB.clamp(a.x + step*dt, a.home-limit, a.home+limit);
+          }
           break;
         case 'wisp':
-          a.x = a.home + Math.sin(phase * 1.3) * 113;
-          a.y = a.base + Math.cos(phase * 1.9) * 53;
+          {
+            let x = a.home + Math.sin(phase * 1.3) * 113;
+            let y = a.base + Math.cos(phase * 1.9) * 48;
+            const glare = lights.find(l => range(a,l) < l.r * .75);
+            if (a.hurt > 0 || glare && !a.boss) {
+              x = a.x + (a.hurt > 0 ? a.recoil : Math.sign(a.x-glare.x || 1)) * 70;
+              y = a.base - 66;
+            } else if (!a.boss && near < 320 && visible(a,p)) {
+              x = p.x + 24*Math.sin(phase*3);
+              y = p.y - 25 + Math.cos(phase*3.5)*36;
+            }
+            if (!a.aim) {
+              a.x += (DB.clamp(x,a.home-179,a.home+179)-a.x)*dt*2.3;
+              a.y += (DB.clamp(y,a.base-90,a.base+62)-a.y)*dt*3;
+            }
+          }
           if (a.boss && near < 590 && visible(a, p)) {
             if (!a.aim && a.wait <= 0) {
               a.aim = G.unit(p.x - a.x, p.y - a.y);
@@ -508,9 +588,6 @@ DB.expedition = (() => {
               a.wait = a.hp > 4 ? 1.9 : 1.1;
             }
           } else if (a.boss) a.aim = null;
-          if (near < 300 && visible(a, p)) {
-            a.y += DB.clamp(p.y - a.y, -78, 78) * .52;
-          }
           break;
         case 'bot':
           a.friendly = !!save.flags[a.id];
@@ -518,35 +595,54 @@ DB.expedition = (() => {
           a.y = a.base + Math.cos(phase * 3) * 8;
           if (a.friendly) {
             if (near < 100) invulnerable = Math.max(invulnerable, .45);
-            area(a, 100, 'impact');
-          } else if (near < 54 && a.wait <= 0) {
-            p.vx += Math.sign(p.x - a.x || 1) * 360;
-            p.vy = -220;
-            a.wait = 1;
-            ring(a, 65, '#ffaa68');
-          }
+            if (a.wait <= 0 && actors.some(other => ['crawler','tainted'].includes(other.type) && range(a,other)<100 && visible(a,other))) {
+              area(a, 100, 'impact');
+              ring(a,100,'#8aefcd');
+              a.wait = 1.2;
+            }
+            a.wind = 0;
+          } else if (a.wind > 0) {
+            a.wind -= dt;
+            if (a.wind <= 0) {
+              if (!grip && near < 88 && visible(a,p)) {
+                DB.mechanicsController.end('repulsor');
+                DB.surfaceControl.release(p, 'repulsor', true);
+                p.vx = Math.sign(p.x - a.x || 1) * 420;
+                p.vy = -245;
+                scatter(p, '#ffd390', 7);
+              }
+              a.wait = 1.7;
+              ring(a, 88, '#ffaa68');
+            }
+          } else if (near < 73 && a.wait <= 0 && visible(a,p)) a.wind = .5;
           continue;
-        case 'moth':
+        case 'moth': {
+          const lamp = lights.find(l => range(l,a) < 250 && visible(a,l));
+          a.x += ((lamp?.x ?? a.home) + Math.sin(phase)*59 - a.x)*dt*2;
+          a.y += ((lamp?.y ?? a.base) - (lamp ? 36 : 0) + Math.sin(phase*2)*25 - a.y)*dt*2;
+          continue;
+        }
         case 'grazer':
-          a.x = a.home + Math.sin(phase) * 59;
-          a.y = a.base + (a.type === 'moth' ? Math.sin(phase * 2) * 25 : 0);
+          a.x += dt * (near < 115 ? Math.sign(a.x-p.x || 1)*112 : (a.home + Math.sin(phase)*59-a.x));
+          a.x = DB.clamp(a.x, a.home-96, a.home+96);
           continue;
         case 'source':
-          if (a.wait <= 0) {
+          if (a.wait <= 0 && actors.filter(b => b.source === a.id && !b.dead).length < 2) {
             actors.push({
-              type: 'bubble',
+              type: 'bubble', source:a.id, born:clock, hurt:0, blocked:0, exposed:0, wait:0,
               home: a.x,
               x: a.x,
               y: a.y,
               base: a.y,
               id: a.id + '-' + clock
             });
-            a.wait = 2.45;
+            a.wait = 7.4 + Math.sin(phase) * 1.2;
           }
           continue;
         case 'bubble':
-          a.y -= dt * 62;
-          a.x = a.home + Math.sin(phase * 2) * 25;
+          const age = clock - a.born;
+          a.y -= dt * (21 + 13*Math.cos(age*1.13) + 5*Math.sin(phase*.8));
+          a.x = a.home + Math.min(1, age*.46) * (32*Math.sin(phase*.47) + 13*Math.sin(age*1.05));
           if (a.y < a.base - 385 || DB.world.shapes().some(i => G.contact({
             ...a,
             r: 16
@@ -566,10 +662,12 @@ DB.expedition = (() => {
           continue;
       }
       if (grip || a.dead) continue;
-      const attacking = p.mode?.id === 'spin' || p.mode?.id === 'slam' || p.burstUntil > DB.world.time || Math.hypot(p.vx, p.vy) > 465;
-      if (near < 54 && attacking && visible(p, a)) harm(a, 'impact');
-      for (const o of DB.world.items) if (o.kind === 'orb' && range(o, a) < 45 && Math.hypot(o.vx, o.vy) > 200) harm(a, 'impact');
-      if (!a.dead && near < (a.boss ? 51 : 36) && invulnerable <= 0 && visible(p, a)) {
+      const speed = Math.hypot(p.vx, p.vy);
+      const attacking = p.mode?.id === 'spin' || p.mode?.id === 'slam' || p.burstUntil > DB.world.time || speed > 465;
+      const heavy = p.mode?.id === 'slam' || (p.mode?.id === 'spin' ? DB.value('spin.strength') > 1 : speed > 790);
+      if (near < 54 && attacking && visible(p, a)) harm(a, 'impact', heavy ? 2 : 1);
+      for (const o of DB.world.items) if (o.kind === 'orb' && range(o, a) < 45 && Math.hypot(o.vx, o.vy) > 200) harm(a, 'impact', 2, o);
+      if (!a.dead && a.hurt <= 0 && near < (a.boss ? 51 : 36) && invulnerable <= 0 && visible(p, a)) {
         if (wound(a)) return;
       }
     }
@@ -600,6 +698,7 @@ DB.expedition = (() => {
     get state() {
       return {
         actors,
+        sparks,
         shots,
         bolts,
         lights,

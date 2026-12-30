@@ -28,6 +28,7 @@ DB.mechanicsController = (() => {
       });
       return false;
     }
+    if (!DB.combat.use(id)) return false;
     end('replaced');
     p.adhesion = false;
     const state = mechanic.enter?.(p, data) || {};
@@ -422,7 +423,7 @@ DB.mechanicsController = (() => {
       };
     },
     update(p, m, i, dt) {
-      if (Math.hypot(i.x, i.y) > .25) m.d = G.unit(i.x, i.y);
+      if (Math.hypot(i.x, i.y) > .25) m.d = DB.geometry.unit(i.x, i.y);
       const k = DB.value('booster.thrust') * dt;
       p.vx += m.d.x * k;
       p.vy += m.d.y * k;

@@ -10,7 +10,15 @@
 <link rel="stylesheet" href="style.css">
 <script>
 window.DB_BOOT_ERRORS=[];
-addEventListener('error',function(e){var message=e.message||('Could not load '+(e.target.src||e.target.href||'resource'));DB_BOOT_ERRORS.push(message);var p=document.getElementById('boot-error');if(p){p.hidden=false;p.textContent=message;}},true);
+addEventListener('error',function(e){
+  if (window.DB?.app) return;
+  if (e.target !== window && !['SCRIPT','LINK'].includes(e.target?.tagName)) return;
+  if (e.target?.rel === 'manifest' || e.target?.rel === 'icon') return;
+  const message = e.message || 'Could not load ' + (e.target?.src || e.target?.href || 'resource');
+  DB_BOOT_ERRORS.push(message);
+  const p = document.getElementById('boot-error');
+  if (p) {p.hidden=false; p.textContent=message;}
+},true);
 </script>
 <script defer src="js/version.js"></script>
 <script defer src="js/project.js"></script>
@@ -28,6 +36,9 @@ addEventListener('error',function(e){var message=e.message||('Could not load '+(
 <script defer src="js/carry.js"></script>
 <script defer src="js/surface-control.js"></script>
 <script defer src="js/mechanics.js"></script>
+<script defer src="js/combat.js"></script>
+<script defer src="js/brush.js"></script>
+<script defer src="js/guide.js"></script>
 <script defer src="js/expedition.js"></script>
 <script defer src="js/input.js"></script>
 <script defer src="js/editor.js"></script>

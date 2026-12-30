@@ -227,6 +227,12 @@ DB.world = (() => {
     DB.surfaceControl.before(p, dt);
     p.coyote = p.grounded ? DB.settings.get('jump.coyote')?.value || 0 : Math.max(0, p.coyote - dt);
     const input = DB.input.frame();
+    if (p.stunnedUntil > time) {
+      input.commands.length = 0;
+      input.x = input.y = 0;
+      input.light = null;
+      input.blast = false;
+    }
     if (DB.expedition.squeeze(input, dt)) {
       DB.expedition.tick(input, dt);
       return;

@@ -36,6 +36,15 @@ DB.input = (() => {
     commands.length = 0;
     DB.editor?.cancelGesture();
   }
+  const fine = matchMedia('(pointer: fine)');
+  let desktop = fine.matches && !navigator.maxTouchPoints;
+  const limits = { band: 40, arm: 18, travel: 14, lightArm: 40, lightReturn: 12 };
+  function zoneAt(pt, b = zones().blob) {
+    if (DB.expedition.squeezed) return 'off';
+    if (DB.world.player.mode?.id === 'tether') return 'release';
+    const d = dist(pt,b);
+    return d <= b.r ? 'blob' : d < b.r + limits.band && DB.enabled('tether') ? 'tether' : 'off';
+  }
   function zones() {
     const p = DB.world.player,
       b = DB.render.toScreen(p);
@@ -60,7 +69,14 @@ DB.input = (() => {
       armed: false,
       aimMode: DB.value('input.aimMode')
     };
-    canvas.setPointerCapture(e.pointerId);
+    desktop = e.pointerType === 'mouse';
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (err) {
+      if (err.name !== 'NotFoundError' && err.name !== 'InvalidStateError') throw err;
+      DB.diagnostics.record('input:capture-expired', {type:e.pointerType});
+      return;
+    }
     pointers.set(p.id, p);
     if (!gesture && e.button === 0 && p.x > innerWidth - 64 && p.y < 64) {
       p.zone = 'corner';
@@ -80,9 +96,7 @@ DB.input = (() => {
       if (gesture) gesture.paired = true;
       return;
     }
-    const b = zones().blob,
-      d = dist(p, b);
-    p.zone = DB.expedition.squeezed ? 'off' : DB.world.player.mode?.id === 'tether' ? 'release' : d <= b.r ? 'blob' : d < b.r + 40 && DB.enabled('tether') ? 'tether' : 'off';
+    p.zone = zoneAt(p);
     p.startedWhileSpin = DB.world.player.mode?.id === 'spin';
     p.inside = p.zone === 'blob';
     p.paired = !!light;
@@ -93,8 +107,8 @@ DB.input = (() => {
     p.y = e.clientY;
     p.peak = Math.max(p.peak, travel(p));
     if (p === light) {
-      if (travel(p) > 40) p.armed = true;
-      if (p.armed && travel(p) < 12) {
+      if (travel(p) > limits.lightArm) p.armed = true;
+      if (p.armed && travel(p) < limits.lightReturn) {
         lightMode = lightMode === 'pulse' ? 'focus' : 'pulse';
         p.armed = false;
         p.returned = true;
@@ -103,7 +117,7 @@ DB.input = (() => {
     } else if (p === gesture && ['blob', 'tether'].includes(p.zone)) {
       const b = zones().blob,
         d = dist(b, p);
-      if (d > b.r + 18 && travel(p) > 14) p.armed = true;
+      if (d > b.r + limits.arm && travel(p) > limits.travel) p.armed = true;
       p.inside = d <= b.r;
       if (p.armed && p.inside) {
         if (p.zone === 'tether') tetherMode = tetherMode === 'rope' ? 'grapple' : 'rope';else if (!DB.carry.held()) skill = skill === 'spin' ? 'launch' : 'spin';
@@ -113,6 +127,7 @@ DB.input = (() => {
     }
   }
   function move(e) {
+    if (e.pointerType !== 'mouse' || fine.matches) desktop = e.pointerType === 'mouse';
     mouse = {
       x: e.clientX,
       y: e.clientY
@@ -182,10 +197,16 @@ DB.input = (() => {
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointermove', move);
-  canvas.addEventListener('pointercancel', cancel);
-  canvas.addEventListener('lostpointercapture', e => {
-    if (pointers.has(e.pointerId)) cancel();
-  });
+  function interrupted(e) {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    if (DB.editor.active) return cancel();
+    pointers.delete(p.id);
+    if (p === gesture) gesture = null;
+    if (p === light) light = null;
+  }
+  canvas.addEventListener('pointercancel', interrupted);
+  canvas.addEventListener('lostpointercapture', interrupted);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => {
     if (DB.editor.active) {
@@ -216,6 +237,11 @@ DB.input = (() => {
       return;
     }
     const k = e.key.toLowerCase();
+    desktop = true;
+    if (k === 'v' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      DB.settings.get('view.guides').set(!DB.value('view.guides'));
+      return;
+    }
     if (k === 'm' && !e.repeat) {
       DB.atlas.toggle();
       return;
@@ -306,7 +332,8 @@ DB.input = (() => {
   return {
     frame,
     cancel,
-    zones,
+    zones, zoneAt, limits,
+    get guide() { return {desktop, mouse, light, keys}; },
     blockLight() {
       light = null;
       blast = false;

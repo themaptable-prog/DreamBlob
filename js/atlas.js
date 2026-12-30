@@ -134,5 +134,5 @@ DB.atlas = (() => {
   };
 })();
 if (location.protocol !== 'file:' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(e => DB.diagnostics.error('offline installation', e));
+  navigator.serviceWorker.register('./sw.js').catch(e => DB.diagnostics.record('offline:unavailable', { message: String(e) }));
 }
